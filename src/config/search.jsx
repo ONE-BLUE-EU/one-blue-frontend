@@ -35,6 +35,11 @@ export const defaultFacets = {
 
 export const sortOptions = [
   {
+    field: 'campaign_resources',
+    order: 'desc',
+    label: 'Campaigns and resources'
+  },
+  {
     field: 'modified',
     order: 'desc',
     label: 'Date'

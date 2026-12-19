@@ -1,9 +1,71 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildConcentrationMatrix, campaignStatistics, concentrationLimitTooltip, fetchResourceRows, formatConcentration, formatTableValue, getResourceFormat, getResourceName, isSamplingCampaign, summarizeAnalyticalResults, summarizeSamples, temporalRange } from "./summary";
+import Papa from "papaparse";
+import { biodiversityDescription, biodiversitySummaryGroups, buildBiodiversityMatrix, buildConcentrationMatrix, campaignStatistics, chemicalGroupDownloadLabel, chemicalGroupSummary, compareTableValues, concentrationLimitTooltip, exportCsv, fetchChemicalClassification, fetchResourceRows, formatConcentration, formatTableValue, getResourceFormat, getResourceName, isSamplingCampaign, sampleMatrixGroups, summarizeAnalyticalResults, summarizeSamples, temporalRange } from "./summary";
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe("chemical classifications and exports", () => {
+  it("uses readable plural labels for known groups, including PFAS", () => {
+    expect(chemicalGroupDownloadLabel("Pharmaceutical")).toBe("Results for Pharmaceuticals");
+    expect(chemicalGroupDownloadLabel("Industrial chemical")).toBe("Results for Industrial chemicals");
+    expect(chemicalGroupDownloadLabel("PFAS")).toBe("Results for PFAS");
+    expect(chemicalGroupDownloadLabel("Natural occurring")).toBe("Results for Naturally occurring substances");
+    expect(chemicalGroupDownloadLabel("Other")).toBe("Results for Other substances");
+  });
+
+  it("parses quoted CSV, Windows-1252 text and conflicting IDs without assigning ambiguous groups", async () => {
+    const text = 'NORMAN_ID,Chemical Group,Name\r\nNS1,Pharmaceutical,"A, B"\r\nNS2,"Personal care product",Caf\xe9\r\nNS2,Industrial chemical,C\r\n';
+    const bytes = Uint8Array.from(text, character => character.charCodeAt(0));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => bytes.buffer }));
+    const classification = await fetchChemicalClassification();
+    const rows = [
+      { susdat_id: "ns1" }, { susdat_id: "NS1" },
+      { susdat_id: "NS2" }, { susdat_id: "NS3" },
+      { susdat_id: "", norman_substance_name: "Unlisted" }, {},
+    ];
+    const result = chemicalGroupSummary(rows, classification);
+    expect([...result.groups.keys()]).toEqual(["Pharmaceutical"]);
+    expect(result.groups.get("Pharmaceutical")).toHaveLength(2);
+    expect(result.unmatched).toBe(3);
+    expect(result.unidentified).toBe(1);
+  });
+
+  describe("sample matrix downloads", () => {
+    it("groups available matrices case-insensitively and ignores missing values", () => {
+      const groups = sampleMatrixGroups([
+        { sample_matrix: " seawater ", id: 1 }, { sample_matrix: "SEAWATER", id: 2 },
+        { sample_matrix: "Sea Ice", id: 3 }, { sample_matrix: "Sediment", id: 4 },
+        { sample_matrix: "Air", id: 5 }, { sample_matrix: "Snow", id: 6 },
+        { sample_matrix: "Biota", id: 7 }, { sample_matrix: "N/A" }, { sample_matrix: "" },
+      ]);
+      expect(groups.map(group => group.label)).toEqual(["Seawater", "Sediment", "Sea ice", "Snow", "Air", "Biota"]);
+      expect(groups[0].rows.map(row => row.id)).toEqual([1, 2]);
+      expect(sampleMatrixGroups(null)).toEqual([]);
+    });
+  });
+
+  it("reports invalid or unavailable classification files", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, arrayBuffer: async () => new TextEncoder().encode("other\nvalue").buffer }));
+    await expect(fetchChemicalClassification()).rejects.toThrow("503");
+    await expect(fetchChemicalClassification()).rejects.toThrow("invalid format");
+  });
+
+  it("exports filtered records with all source columns and safe quoted values", () => {
+    const csv = exportCsv([{ name: 'A, "B"', value: "1.200" }, { name: "=formula", extra: "line\nbreak" }]);
+    const parsed = Papa.parse(csv, { header: true });
+    expect(parsed.meta.fields).toEqual(["name", "value", "extra"]);
+    expect(parsed.data).toEqual([{ name: 'A, "B"', value: "1.200", extra: "" }, { name: "'=formula", value: "", extra: "line\nbreak" }]);
+  });
+});
+
 describe("table value formatting", () => {
+  it("sorts numeric sample values numerically and dates or codes as text", () => {
+    expect(compareTableValues("1.10", "1.2")).toBeLessThan(0);
+    expect(compareTableValues("-2", "1")).toBeLessThan(0);
+    expect(compareTableValues("2025-01-02", "2025-01-10")).toBeLessThan(0);
+    expect(compareTableValues("S2", "S10")).toBeLessThan(0);
+  });
   it.each([
     ["0.00000000000000", "0"],
     ["-0.000000", "0"],
@@ -75,6 +137,8 @@ describe("resource labels", () => {
     ["sample_2025-12-22_uuid.csv", "Samples"],
     ["analytical_results_2025-12-22_uuid.csv", "Analytical results"],
     ["analytical_methods_2025-12-22_uuid.csv", "Analytical methods"],
+    ["biodiversity_results_uuid.csv", "Biodiversity"],
+    ["biodiversity_summary_results_uuid.csv", "Biodiversity summaries"],
     ["test", "Samples"],
     ["other_data_2025-12-22_uuid.csv", "Other data"],
   ])("labels %s", (title, expected) => {
@@ -82,12 +146,17 @@ describe("resource labels", () => {
   });
 
   describe("campaign cards", () => {
-    it("counts sample rows separately from merged sidebar samples and includes a date range", () => {
-      const rows = [sample(), sample({ sample_tag: "B" }), sample({ date_of_sampling_start: "2025-07-26" })];
-      expect(campaignStatistics("Samples", rows).map(item => item.count)).toEqual([3, 1, "2025-07-25 - 2025-07-26"]);
+    it("counts distinct sample codes separately from merged sidebar samples", () => {
+      const rows = [sample({ sample_code: "CODE1" }), sample({ sample_tag: "B", sample_code: "CODE1" }), sample({ sample_code: "CODE2", date_of_sampling_start: "2025-07-26" })];
+      expect(campaignStatistics("Samples", rows).map(item => item.count)).toEqual([2, 1, "2025-07-25 to 2025-07-26"]);
       expect(summarizeSamples(rows)[1].count).toBe(2);
     });
 
+    it("reports an unavailable code count when any code is missing, and zero for no records", () => {
+      expect(campaignStatistics("Samples", [sample({ sample_code: "A" }), sample({ sample_code: "" })])[0].count).toBeNull();
+      expect(campaignStatistics("Samples", [sample({ sample_code: "N/A" })])[0].count).toBeNull();
+      expect(campaignStatistics("Samples", [])[0].count).toBe(0);
+    });
     it("counts unique chemical and method IDs, not rows", () => {
       expect(campaignStatistics("Chemical compounds", [{ susdat_id: "NS1" }, { susdat_id: "NS1" }, { susdat_id: "NS2" }])[0].count).toBe(2);
       expect(campaignStatistics("Analytical methods", [{ anal_method_serial_no: "1" }, { anal_method_serial_no: "1" }, { anal_method_serial_no: "2" }])[0].count).toBe(2);
@@ -157,6 +226,52 @@ describe("resource labels", () => {
     expect(getResourceName({ data: { title: "Uploaded file", downloadURL: "https://example.test/sample_2025.csv" } })).toBe("Samples");
     expect(getResourceFormat({ data: { mediaType: "text/csv" } })).toBe("csv");
     expect(getResourceFormat({ data: { format: "CSV" } })).toBe("csv");
+  });
+});
+
+describe("biodiversity data", () => {
+  it("counts rows by normalized analysis type and describes available summary matrices", () => {
+    const analyses = [{ analysis_type: "metabarcoding" }, { analysis_type: "METABARCODING" }, { analysis_type: "metagenomics" }, {}, { analysis_type: "N/A" }];
+    const water = { group_id: "north-adriatic-water", group_label: "North Adriatic - water" };
+    const sediment = { group_id: "north-adriatic-sediment", group_label: "North Adriatic - sediment" };
+    expect(biodiversityDescription(analyses, [water, sediment])).toEqual({
+      counts: [{ type: "metabarcoding", count: 2 }, { type: "metagenomics", count: 1 }, { type: "unclassified", count: 2 }],
+      samples: "water and sediment",
+    });
+    expect(biodiversityDescription(analyses, [water]).samples).toBe("water");
+    expect(biodiversityDescription([analyses[0]], []).counts).toEqual([{ type: "metabarcoding", count: 1 }]);
+    expect(biodiversityDescription(null, [sediment])).toEqual({ counts: null, samples: "sediment" });
+    expect(biodiversityDescription([], [{ group_label: "Wastewater treatment" }])).toEqual({ counts: [], samples: "" });
+  });
+
+  it("pivots abundance and preserves multiple measurements and incomplete rows", () => {
+    const matrix = buildBiodiversityMatrix([
+      { sample_tag: "B", feature_name: "Pseudomonadota", measurement_type: "relative_abundance", measurement_value: "69.8000", measurement_unit: "percent" },
+      { sample_tag: "B", feature_name: "Pseudomonadota", measurement_type: "relative_abundance", measurement_value: "2", measurement_unit: "percent" },
+      { sample_tag: "B", measurement_type: "read_count", measurement_value: "123.00", measurement_unit: "reads" },
+      { sample_tag: "B", measurement_type: "read_count", measurement_value: "124", measurement_unit: "reads" },
+      { sample_tag: "A", measurement_type: "goods_coverage", measurement_value: "N/A" },
+      { sample_tag: "A", measurement_type: "relative_abundance", feature_name: "", measurement_value: "4" },
+    ]);
+    expect(matrix.tags).toEqual(["A", "B"]);
+    expect(matrix.rows[0].cells.get("B")).toEqual(["69.8 %", "2 %"]);
+    expect([...matrix.samples.get("B").get("read_count")]).toEqual(["123 reads", "124 reads"]);
+    expect([...matrix.samples.get("A").get("goods_coverage")]).toEqual(["Unavailable"]);
+    expect(matrix.incomplete).toBe(1);
+  });
+
+  it("keeps grouped source statistics and conflicting values separate without computing a campaign median", () => {
+    const base = { analysis_id: "MB-16S", group_id: "water", group_label: "Water", group_definition: "Pooled across campaigns", measurement_type: "shannon_index" };
+    const groups = biodiversitySummaryGroups([
+      { ...base, statistic: "minimum", measurement_value: "6.00" },
+      { ...base, statistic: "median", measurement_value: "7.20" },
+      { ...base, statistic: "median", measurement_value: "7.30" },
+      { ...base, group_id: "sediment", group_label: "Sediment", statistic: "median", measurement_value: "8" },
+    ]);
+    expect(groups).toHaveLength(2);
+    expect(groups[0].definition).toBe("Pooled across campaigns");
+    expect([...groups[0].statistics.get("shannon_index:median")]).toEqual(["7.2", "7.3"]);
+    expect(groups[0].statistics.has("shannon_index:maximum")).toBe(false);
   });
 });
 

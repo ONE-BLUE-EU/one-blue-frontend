@@ -2,7 +2,7 @@
 
 .campaign-resource-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin: 20px 0;
 }
@@ -24,6 +24,54 @@
 .campaign-resource-card h2 {
   font-size: 15px;
   margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.campaign-resource-card h2 svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.campaign-samples.ant-card {
+  grid-column: 1 / -1;
+  border-color: $primary;
+  box-shadow: 0 2px 8px rgba(42, 108, 163, 0.18);
+}
+
+.campaign-samples .ant-card-head {
+  background: #edf5fa;
+}
+
+.campaign-samples h2 {
+  font-size: 20px;
+}
+
+.campaign-samples .campaign-card-summary {
+  display: flex;
+  gap: 12px 32px;
+  flex-wrap: wrap;
+}
+
+.campaign-samples .campaign-card-actions.ant-space {
+  align-self: flex-end;
+  justify-content: flex-end;
+  width: auto;
+  max-width: 100%;
+}
+
+.campaign-samples .campaign-card-actions .ant-space-item {
+  width: auto;
+}
+
+.campaign-coming-soon.ant-card {
+  background: #f3f4f5;
+}
+
+.campaign-coming-soon .campaign-card-actions {
+  margin-top: auto;
 }
 
 .campaign-resource-card .ant-card-body {
@@ -50,13 +98,51 @@
   font-size: 12px;
 }
 
+.biodiversity-header-metric {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.biodiversity-summary-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.biodiversity-summary-group {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.biodiversity-summary-group .ant-typography {
+  margin-bottom: 4px;
+}
+
 .campaign-card-actions,
 .campaign-card-actions .ant-space-item {
   width: 100%;
 }
 
+.campaign-download-menu .campaign-download-parent,
+.campaign-download-menu .campaign-download-parent a {
+  font-weight: 600;
+}
+
+.campaign-download-menu .ant-dropdown-menu .ant-dropdown-menu-item.campaign-download-subset {
+  padding-inline-start: 28px;
+}
+
 .campaign-overview {
   margin: 16px 0;
+}
+
+.campaign-overview-map {
+  height: 190px;
+  width: 100%;
+  margin-bottom: 8px;
+  z-index: 0;
 }
 
 .campaign-overview .ant-card-head {

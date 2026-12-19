@@ -1,0 +1,57 @@
+.sample-catalogue {
+  padding-top: 24px;
+  padding-bottom: 48px;
+
+  .sample-catalogue-filters {
+    margin: 24px 0;
+
+    label {
+      display: block;
+      margin-bottom: 6px;
+      font-weight: 500;
+    }
+
+    .ant-select {
+      width: 100%;
+    }
+
+  }
+
+  .sample-catalogue-reset {
+    display: flex;
+    align-items: flex-end;
+  }
+
+  .sample-catalogue-loading {
+    text-align: center;
+    padding: 48px;
+  }
+
+  .sample-catalogue-count {
+    margin-top: 24px;
+    font-weight: 500;
+  }
+
+  .sample-column-search {
+    display: flex;
+    align-items: center;
+    border: 0;
+    padding: 4px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+}
+
+.sample-stations-map {
+  height: 480px;
+  max-height: 55vh;
+  margin: 16px 0;
+  z-index: 0;
+}
+
+.sample-stations-maps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 16px;
+}

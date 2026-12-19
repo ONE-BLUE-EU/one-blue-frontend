@@ -7,8 +7,11 @@
     },
     {
       "label": "Data",
-      "url": "/search",
-      "target": "_top"
+      "children": [
+        { "label": "Sample catalogue", "url": "/search/samples" },
+        { "label": "Access datasets", "url": "/search" },
+        { "label": "Data dictionaries", "url": "/data-dictionaries" }
+      ]
     },
     {
       "label": "Contributors",
@@ -34,7 +37,7 @@
     },
     {
       "label": "The ONE-BLUE Data Dictionary",
-      "url": "#"
+      "url": "/data-dictionaries"
     }
   ],
   "footer2": [

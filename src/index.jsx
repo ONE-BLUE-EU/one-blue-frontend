@@ -9,6 +9,8 @@ import './theme/index.css';
 import Home from './templates/home';
 import About from './templates/about';
 import SearchTemplate from './templates/search';
+import SampleCatalogue from './templates/sample-catalogue';
+import DataDictionaries from './templates/data-dictionaries';
 import ApiDocsFull from './templates/api';
 import NotFound from './templates/not_found';
 import Dataset from './templates/dataset';
@@ -35,6 +37,18 @@ const router = createBrowserRouter([
   {
     path: "/search",
     element: <SearchTemplate />
+  },
+  {
+    path: "/search/samples",
+    element: <SampleCatalogue />
+  },
+  {
+    path: "/sample-catalogue",
+    element: <Navigate replace to="/search/samples" />
+  },
+  {
+    path: "/data-dictionaries",
+    element: <DataDictionaries />
   },
   {
     path: "/api",

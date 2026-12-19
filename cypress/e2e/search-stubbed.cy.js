@@ -42,7 +42,7 @@ context('Search stubbed', () => {
     const sortFilter = 'Sort by:';
     cy.findByLabelText('Health Care (3)').should('exist');
     cy.findByLabelText(sortFilter).should('exist');
-    cy.findByRole('button', {name: 'Date'}).click();
+    cy.findByRole('button', {name: 'Campaigns and resources'}).click();
     cy.findByRole('menuitem', {name: 'Alphabetical'}).click();
     //expand tests for sort
     cy.get('.dc-results-list ol div.dc-search-list-item:nth-child(1) h2')
@@ -54,13 +54,13 @@ context('Search stubbed', () => {
   // TOPIC FILTER
   it('I can use the topic filter', () => {
     cy.stubSearchResults('/search');
-    cy.get('h2.facet-block-theme-inner').should('have.text','Topics')
+    cy.get('h2.facet-block-theme-inner').should('have.text','Themes')
     cy.get('.inner-theme-facets .show-more-container').children().should('have.length', 5)
     cy.findByText('Finance and Budgeting (3)').should('exist');
     cy.findByText('City Planning (3)').should('exist');
     cy.wait(500)
     cy.findByText('City Planning (3)').click();
-    cy.get('.dc-search-results-message').contains('3 datasets found in Topics: City Planning');
+    cy.get('.dc-search-results-message').contains('3 datasets found in Themes: City Planning');
     cy.findByText('City Planning (3)').should('exist');
     cy.findByText('Finance and Budgeting (0)').should('exist');
     cy.get(searchList).children().its('length').should('eq', 3);
@@ -80,7 +80,7 @@ context('Search stubbed', () => {
     // Click economy
     cy.wait(500)
     cy.findByText('economy (3)').click();
-    cy.get('.dc-search-results-message').contains('3 datasets found in Tags: economy');
+    cy.get('.dc-search-results-message').contains('3 datasets found in Matrices: economy');
     cy.get(searchList).children().its('length').should('eq', 3);
     cy.findByText('Finance and Budgeting (3)').should('exist');
     cy.findByRole('heading', {name: 'London Deprivation Index'}).should('exist');
@@ -89,14 +89,14 @@ context('Search stubbed', () => {
     // Click united kingdom
     cy.wait(500)
     cy.findByText('United Kingdom (1)').click();
-    cy.get('.dc-search-results-message').contains('1 dataset found in Tags: economy, United Kingdom');
+    cy.get('.dc-search-results-message').contains('1 dataset found in Matrices: economy, United Kingdom');
     cy.get(searchList).children().its('length').should('eq', 1);
     cy.findByText('crime (0)').should('exist');
     cy.findByRole('heading', {name: 'London Deprivation Index'}).should('exist');
     // click economy
     cy.wait(500)
     cy.findByText('economy (1)').click();
-    cy.get('.dc-search-results-message').contains('1 dataset found in Tags: United Kingdom');
+    cy.get('.dc-search-results-message').contains('1 dataset found in Matrices: United Kingdom');
     cy.get(searchList).children().its('length').should('eq', 1);
     cy.findByText('Finance and Budgeting (1)').should('exist');
     cy.findByRole('heading', {name: 'London Deprivation Index'}).should('exist');
@@ -106,6 +106,12 @@ context('Search stubbed', () => {
   // PUBLISHER FILTER
   it('I can use the publisher filter', () => {
     cy.stubSearchResults('/search');
+    cy.fixture('searchResults.json').then(data => {
+      const results = Object.fromEntries(Object.entries(data.results).filter(([, item]) => item.publisher?.name === 'National Health Council'));
+      cy.intercept('**/search?*publisher__name=National*', request => {
+        request.reply(request.query.facets === '0' ? { total: '3', results } : { facets: [] });
+      });
+    });
     cy.get('.dc-search-results-message').contains('10 datasets found');
     cy.get(searchList).children().its('length').should('eq', 10);
     cy.wait(500)
@@ -130,6 +136,8 @@ context('Search stubbed', () => {
   // PAGINATION
   it('I can navigate pages when available', () => {
     cy.stubSearchResults('/search');
+    cy.findByRole('button', {name: 'Campaigns and resources'}).click();
+    cy.findByRole('menuitem', {name: 'Date'}).click();
     cy.get('.dc-results-list ol div.dc-search-list-item:nth-child(1) h2')
       .should('contain', 'U.S. Tobacco Usage Statistics');
     cy.get('.pagination').children().its('length').should('eq', 1);

@@ -25,9 +25,13 @@ export default defineConfig(() => {
       port: 3000,
       proxy: {
         '/api/1': {
-          target: 'http://data.one-blue.eu',
+          target: 'https://data.one-blue.eu',
           changeOrigin: true,
-        }
+        },
+        '/sites/default/files': {
+          target: 'https://data.one-blue.eu',
+          changeOrigin: true,
+        },
       }
     }
   }

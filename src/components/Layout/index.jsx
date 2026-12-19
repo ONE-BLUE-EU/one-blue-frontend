@@ -1,18 +1,22 @@
 import React from "react";
 import Helmet from "react-helmet";
-import { Link, NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
+import { Dropdown } from "antd";
+import { ChevronDown } from "lucide-react";
 import { Header, NavBar, Footer } from "@civicactions/data-catalog-components";
 import config from "../../assets/config.json";
 import links from "../../assets/menu.json";
 import logo from "../../theme/images/logo.png";
 import oneBlueBlue from "../../theme/images/one-blue-blue.png";
 import euNotice from "../../theme/images/eu-notice.png";
+import "./navigation.scss";
 
 const Layout = ({
   children,
   title,
   description
 }) => {
+  const location = useLocation();
   return (
     <div className="App">
       <Helmet
@@ -38,11 +42,13 @@ const Layout = ({
       </div>
       
       <NavBar
-        navItems={links.main.map(item => (
-          <NavLink to={item.url}>
-            {item.label}
-          </NavLink>
-        ))}
+        navItems={links.main.map(item => item.children ? (
+          <Dropdown key={item.label} trigger={["hover", "click"]} menu={{ items: item.children.map(child => ({ key: child.url, label: <NavLink to={child.url}>{child.label}</NavLink> })) }}>
+            <button type="button" className={`data-navigation-button${item.children.some(child => location.pathname === child.url || location.pathname.startsWith(`${child.url}/`)) ? " active" : ""}`}>
+              {item.label}<ChevronDown size={16} aria-hidden="true" />
+            </button>
+          </Dropdown>
+        ) : <NavLink key={item.url} to={item.url}>{item.label}</NavLink>)}
         customClasses={config.container}
       />
       </div>
