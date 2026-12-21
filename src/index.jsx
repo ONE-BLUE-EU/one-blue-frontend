@@ -10,6 +10,7 @@ import Home from './templates/home';
 import About from './templates/about';
 import SearchTemplate from './templates/search';
 import SampleCatalogue from './templates/sample-catalogue';
+import ResultsCatalogue from './templates/results-catalogue';
 import DataDictionaries from './templates/data-dictionaries';
 import ApiDocsFull from './templates/api';
 import NotFound from './templates/not_found';
@@ -41,6 +42,10 @@ const router = createBrowserRouter([
   {
     path: "/search/samples",
     element: <SampleCatalogue />
+  },
+  {
+    path: "/search/results",
+    element: <ResultsCatalogue />
   },
   {
     path: "/sample-catalogue",

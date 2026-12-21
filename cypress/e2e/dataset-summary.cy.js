@@ -1,8 +1,8 @@
 context('Sampling campaign summaries', () => {
   const samples = [
-    { sample_code: 'CODE2', sample_tag: 'A', date_of_sampling_start: '2025-07-25', latitude: '41', longitude: '15' },
-    { sample_code: 'CODE2', sample_tag: 'B', date_of_sampling_start: '2025-07-25', latitude: '41.000', longitude: '15' },
-    { sample_code: 'CODE10', sample_tag: 'C', date_of_sampling_start: '2025-07-26', latitude: '42', longitude: '15' },
+    { sample_code: 'CODE2', sample_tag: 'A', date_of_sampling_start: '2025-07-25', latitude: '41', longitude: '15', source_sample_code: 'SOURCE-A', silicate_mol_l: '0.000000' },
+    { sample_code: 'CODE2', sample_tag: 'B', date_of_sampling_start: '2025-07-25', latitude: '41.000', longitude: '15', source_sample_code: 'SOURCE-B', silicate_mol_l: null },
+    { sample_code: 'CODE10', sample_tag: 'C', date_of_sampling_start: '2025-07-26', latitude: '42', longitude: '15', source_sample_code: 'SOURCE-C', silicate_mol_l: '' },
   ];
   const results = [
     { sample_tag: 'A', susdat_id: 'NS1', norman_substance_name: 'Caffeine', concentration: '1.250000000', concentration_units: 'ng/L', anal_method_serial_no: '1', detection_characterisation: 'detected quantitatively' },
@@ -485,8 +485,17 @@ context('Sampling campaign summaries', () => {
     cy.findByRole('dialog').within(() => {
       cy.contains('th', 'sample_tag').should('be.visible');
       cy.contains('th', 'date_of_sampling_start').should('be.visible');
+      cy.contains('th', 'source_sample_code').should('not.exist');
+      cy.contains('td', 'SOURCE-A').should('not.exist');
       cy.contains('td', '41.000').should('not.exist');
       cy.contains('td', '41').should('have.text', '41');
+      cy.get('thead th').then(headers => {
+        const index = [...headers].findIndex(header => header.textContent.includes('silicate_mol_l'));
+        expect(index).to.be.at.least(0);
+        cy.get('tbody tr.ant-table-row').eq(0).find('td').eq(index).should('have.text', '0');
+        cy.get('tbody tr.ant-table-row').eq(1).find('td').eq(index).should('have.text', '-');
+        cy.get('tbody tr.ant-table-row').eq(2).find('td').eq(index).should('have.text', '-');
+      });
     });
   });
 

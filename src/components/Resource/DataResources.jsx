@@ -173,8 +173,8 @@ const ResultsTable = ({ rows }) => {
   );
 };
 
-const RecordsTable = ({ rows }) => {
-  const columns = useMemo(() => [...new Set(rows.flatMap(row => Object.keys(row)))].map(key => ({
+const RecordsTable = ({ rows, hideSourceSampleCode }) => {
+  const columns = useMemo(() => [...new Set(rows.flatMap(row => Object.keys(row)))].filter(key => !hideSourceSampleCode || key !== "source_sample_code").map(key => ({
     title: key,
     dataIndex: ["record", key],
     key,
@@ -187,7 +187,7 @@ const RecordsTable = ({ rows }) => {
       const raw = row.record[key];
       return String(raw ?? "").toLowerCase().includes(search) || formatTableValue(raw).toLowerCase().includes(search);
     },
-  })), [rows]);
+  })), [rows, hideSourceSampleCode]);
   const records = useMemo(() => rows.map((record, key) => ({ key, record })), [rows]);
   return <Table size="small" bordered columns={columns} dataSource={records} pagination={{ defaultPageSize: 20, showSizeChanger: true }} scroll={{ x: columns.length * 180, y: 500 }} />;
 };
@@ -346,7 +346,7 @@ const DataResources = ({ resources, groups }) => {
           </Card>
       </div>
       <Modal title={exploring} open={Boolean(selected)} onCancel={() => setExploring(null)} footer={null} width="95vw" destroyOnHidden>
-        {selected?.name === "Biodiversity" ? <BiodiversityTable group={biodiversity} summary={biodiversitySummary} /> : selected?.rows ? selected.name === "Analytical results" ? <ResultsTable rows={selected.rows} /> : <RecordsTable rows={selected.rows} /> : <Empty />}
+        {selected?.name === "Biodiversity" ? <BiodiversityTable group={biodiversity} summary={biodiversitySummary} /> : selected?.rows ? selected.name === "Analytical results" ? <ResultsTable rows={selected.rows} /> : <RecordsTable rows={selected.rows} hideSourceSampleCode={selected.name === "Samples"} /> : <Empty />}
       </Modal>
       {otherResources.map(resource => <ResourceTemplate key={resource.identifier} resource={resource} />)}
     </>

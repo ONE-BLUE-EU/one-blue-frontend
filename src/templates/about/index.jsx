@@ -1,8 +1,10 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { Card, CardBody, Row, Col } from "reactstrap";
+import { PublisherList } from "@civicactions/data-catalog-components";
 import Layout from "../../components/Layout";
 import config from "../../assets/config";
+import orgs from "../../assets/publishers";
 
 const About = () => (
     <Layout title="About">
@@ -75,7 +77,7 @@ const About = () => (
                                     <li className="mb-2"><Link to="/search">Access datasets</Link></li>
                                     <li className="mb-2"><Link to="/search/samples">Sample catalogue</Link></li>
                                     <li className="mb-2"><Link to="/data-dictionaries">Data dictionaries</Link></li>
-                                    <li className="mb-2"><Link to="/publishers">Database contributors</Link></li>
+                                    <li className="mb-2"><a href="#contributors">Database contributors</a></li>
                                     <li>
                                         <a href="https://data.one-blue.eu/docroot/sites/default/files/Sample_Collection_Template.xlsx">
                                             Download the ONE-BLUE Data Collection Template
@@ -86,6 +88,14 @@ const About = () => (
                         </Card>
                     </Col>
                 </Row>
+                <section id="contributors" aria-labelledby="contributors-heading">
+                    <h2 id="contributors-heading">Contributors</h2>
+                    <p>
+                        The organisations below have gathered, consolidated and contributed to the ONE-BLUE CECsMarineDB.
+                        Click on each organisation to view the specific (public) datasets they have uploaded.
+                    </p>
+                    <PublisherList items={orgs} />
+                </section>
             </div>
         </div>
     </Layout>

@@ -9,14 +9,10 @@
       "label": "Data",
       "children": [
         { "label": "Sample catalogue", "url": "/search/samples" },
+        { "label": "Result catalogue", "url": "/search/results" },
         { "label": "Access datasets", "url": "/search" },
         { "label": "Data dictionaries", "url": "/data-dictionaries" }
       ]
-    },
-    {
-      "label": "Contributors",
-      "url": "/publishers",
-      "target": "_top"
     },
     {
       "label": "About",
@@ -27,6 +23,11 @@
       "label": "API",
       "url": "/api",
       "target": "_top"
+    },
+    {
+      "label": "ONE-BLUE Atlas",
+      "url": "https://map.one-blue.eu",
+      "external": true
     }
   ],
   "footer1": [

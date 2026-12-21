@@ -1,30 +1,41 @@
-import React, {useEffect} from "react";
+import React from "react";
 import { useQuery } from '@tanstack/react-query';
-import {
-  Blocks,
-  Hero,
-  IconList,
-  IconListItem,
-  StatBlock
-} from "@civicactions/data-catalog-components";
+import { ArrowRight, Database, FlaskConical, Map, Microscope, TestTubes } from "lucide-react";
+import { Link } from "react-router-dom";
 import Layout from '../../components/Layout';
 import FeaturedDatasets from '../../components/FeaturedDatasets';
+import { fetchCampaigns } from "../sample-catalogue/catalogue";
+import { fetchResultCount, fetchSampleCount } from "./statistics";
 import copy from "../../assets/copy.json";
+import config from "../../assets/config";
+import oceanImage from "../../theme/images/one-blue-bck.jpg";
+import "./home.scss";
 
 const Home = () => {
+  const apiURL = import.meta.env.VITE_REACT_APP_ROOT_URL;
+  const campaigns = useQuery({
+    queryKey: ["home-campaigns", apiURL],
+    queryFn: ({ signal }) => fetchCampaigns(apiURL, signal),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const samples = useQuery({
+    queryKey: ["home-sample-count", apiURL, campaigns.data],
+    queryFn: ({ signal }) => fetchSampleCount(apiURL, campaigns.data, signal),
+    enabled: !!campaigns.data,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const results = useQuery({
+    queryKey: ["home-result-count", apiURL],
+    queryFn: ({ signal }) => fetchResultCount(apiURL, signal),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
   const datasets = useQuery({
     queryKey: ['datasets'],
     queryFn: () => {
       return fetch(`${import.meta.env.VITE_REACT_APP_ROOT_URL}/metastore/schemas/dataset/items?show-reference-ids`).then(
-        (res) => res.json(),
-      )
-    }
-  }).data;
-
-  const themes = useQuery({
-    queryKey: ['themes'],
-    queryFn: () => {
-      return fetch(`${import.meta.env.VITE_REACT_APP_ROOT_URL}/metastore/schemas/theme/items`).then(
         (res) => res.json(),
       )
     }
@@ -36,47 +47,54 @@ const Home = () => {
 
   const fDatasets = orderedDatasets.length > 3 ? orderedDatasets.slice(orderedDatasets.length -3, orderedDatasets.length) : orderedDatasets;
 
-  const items = (themes && themes.length) ? 
-    themes.map(x => {
-      let item = {
-        identifier: x.identifier,
-        ref: `search?theme=${x.data}`,
-        title: x.data,
-        size: "100"
-      };
-      return item;
-    }) : [];
-
   return (
-    <Layout title="Home">
+    <Layout title="Home" home>
+      {({ openDataMenu }) => (
         <div className="home-page">
-        {/* <Hero title={copy.hero[0].title} intro={copy.hero[0].intro} gradient={'rgb(42, 108, 163), rgb(14, 6, 6)'} />
-         */}
-
-<div class="dc-hero" style={{backgroundImage: 'linear-gradient(rgb(42, 108, 163), rgb(14, 6, 6))'}}>
-  <div class="dc-hero-block center"><h2 class="dc-hero-title">{copy.hero[0].title}</h2><p>{copy.hero[0].intro}</p>
-  <div className="buttons">
-          <a className="btn btn-primary btn-lg" href="/search"><i className="fa fa-link"></i>Browse data</a>&nbsp;|&nbsp;
-          <a className="btn btn-secondary btn-lg" href="/user">User area</a>
+          <section className="home-hero">
+            <div className="home-hero-image">
+              <img src={oceanImage} alt="" />
+            </div>
+            <div className={`home-hero-inner ${config.container}`}>
+              <div className="home-hero-content">
+                <h1>{copy.hero[0].title}</h1>
+                <p>{copy.hero[0].intro}</p>
+                <div className="home-hero-actions">
+                  <button type="button" className="home-hero-action home-hero-primary" onClick={openDataMenu}><Database size={19} aria-hidden="true" /> Browse data <ArrowRight size={17} aria-hidden="true" /></button>
+                  <a className="home-hero-action home-hero-secondary" href="https://map.one-blue.eu" target="_blank" rel="noopener noreferrer"><Map size={19} aria-hidden="true" /> Explore the ONE-BLUE Atlas <ArrowRight size={17} aria-hidden="true" /></a>
+                </div>
+              </div>
+            </div>
+          </section>
+          <div className="home-featured">
+            <section className="home-statistics" aria-labelledby="home-statistics-heading">
+              <div className={config.container}>
+                <h2 id="home-statistics-heading">At a glance</h2>
+                <div className="home-statistics-grid">
+                  {[
+                    { label: "Campaign datasets", icon: FlaskConical, url: "/search?theme=Sampling%20Campaign", query: campaigns, count: campaigns.data?.length },
+                    { label: "Sample records", icon: TestTubes, url: "/search/samples", query: campaigns.isError ? campaigns : samples, count: samples.data },
+                    { label: "Result records", icon: Microscope, url: "/search/results", query: results, count: results.data },
+                  ].map(({ label, icon: Icon, url, query, count }) => (
+                    <div className="home-statistic" key={label}>
+                      <span className="home-statistic-icon"><Icon size={24} aria-hidden="true" /></span>
+                      <div className="home-statistic-content">
+                        <Link to={url}>{label}</Link>
+                        <div className="home-statistic-value" aria-live="polite">
+                          {query.isError ? <><span>Unavailable</span><button type="button" onClick={() => query.refetch()}>Retry</button></> :
+                            count === undefined ? "Loading…" : count.toLocaleString()}
+                        </div>
+                        {query.isError && <p className="home-statistic-error">{query.error.message}</p>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+            <FeaturedDatasets datasets={fDatasets} />
+          </div>
         </div>
-</div>
-</div>
-        {/* <div className="container">
-            <IconList
-                items={items}
-                component={IconListItem}
-                paneTitle="Dataset Topics"
-                className="opendata-icon-list"
-            />
-        </div> */}
-        {/* <Blocks
-            items={copy.stats}
-            component={StatBlock}
-            containerClass=""
-            blockClass="StatBlock"
-        /> */}
-        <FeaturedDatasets datasets={fDatasets} />
-        </div>
+      )}
     </Layout>
   );
 }

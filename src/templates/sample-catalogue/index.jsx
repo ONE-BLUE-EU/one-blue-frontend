@@ -9,12 +9,15 @@ import { fetchCatalogue, groupSamples, sampleValue, seaName } from "./catalogue"
 import StationsMap, { collectStations } from "./StationsMap";
 import "./sample-catalogue.scss";
 
-const options = values => [...new Set(values.filter(Boolean))]
-  .sort((a, b) => a.localeCompare(b))
-  .map(value => ({ value, label: value }));
 const yearOf = row => sampleValue(row.date_of_sampling_start).match(/^\d{4}(?=-|$)/)?.[0] || "";
+const facetValues = {
+  sea: row => seaName(row.name_of_sea),
+  area: row => sampleValue(row.name_of_area),
+  year: yearOf,
+  matrix: row => sampleValue(row.sample_matrix),
+  layer: row => sampleValue(row.layer),
+};
 const values = (sample, field, fallback = "Unavailable") => [...new Set(sample.records.map(record => sampleValue(record.row[field])).filter(Boolean))].join(", ") || fallback;
-const comingSoon = () => <em>coming soon</em>;
 const campaignsOf = sample => [...new Map(sample.records.map(record => [record.datasetId, record])).values()];
 const tagsOf = sample => new Set(sample.records.map(record => sampleValue(record.row.sample_tag)).filter(Boolean));
 const recordsText = sample => {
@@ -23,27 +26,30 @@ const recordsText = sample => {
   return count ? `${count}${missing ? " (some missing)" : ""}` : "Unavailable";
 };
 const sampledText = sample => [...new Set(sample.records.map(record => sampleValue(record.row.date_of_sampling_start).split(" ")[0].split("T")[0]).filter(Boolean))].join(", ") || "Unavailable";
-const chemistryText = sample => sample.records.some(record => record.chemistry === "Available") ? "Available" : "coming soon";
-const searchableColumns = new Set(["sample", "campaign", "matrix", "submatrix", "date"]);
+const chemistryText = sample => sample.records.some(record => record.chemistry === "Available") ? "Available" : "";
+const biodiversityText = sample => sample.records.some(record => record.biodiversity === "Available") ? "Available" : "";
+const searchableColumns = new Set(["sample", "campaign", "matrix", "date"]);
 const columnDefinitions = [
   { title: "Sample code", key: "sample", text: sample => sample.code || "Unavailable", render: (_, sample) => <Typography.Text strong>{sample.code || "Unavailable"}</Typography.Text> },
   { title: "Sample records", key: "tags", text: recordsText, sortValue: sample => tagsOf(sample).size, render: (_, sample) => recordsText(sample) },
   { title: "Campaign", key: "campaign", text: sample => campaignsOf(sample).map(record => record.campaign).join(" "), render: (_, sample) =>
     <Space direction="vertical" size={0}>{campaignsOf(sample).map(record => <Link key={record.datasetId} to={`/dataset/${encodeURIComponent(record.datasetId)}`}>{record.campaign}</Link>)}</Space> },
-  { title: "Matrix", key: "matrix", text: sample => values(sample, "sample_matrix"), render: (_, sample) => values(sample, "sample_matrix") },
-  { title: "Submatrix", key: "submatrix", text: sample => values(sample, "sub_matrix", ""), render: (_, sample) => values(sample, "sub_matrix", "") },
+  { title: "Matrix", key: "matrix", text: sample => values(sample, "sample_matrix"), render: (_, sample) => (
+    <>{values(sample, "sample_matrix")}{values(sample, "sub_matrix", "") && <div><Typography.Text type="secondary">{values(sample, "sub_matrix", "")}</Typography.Text></div>}</>
+  ) },
   { title: "Sampled", key: "date", text: sampledText, render: (_, sample) => sampledText(sample) },
-  { title: "Chemistry", key: "chemistry", text: chemistryText, render: (_, sample) => chemistryText(sample) === "Available" ? <Tag color="blue">Available</Tag> : comingSoon() },
-  { title: "Biodiversity", key: "biodiversity", text: () => "coming soon", render: comingSoon },
-  { title: "Ecotoxicology", key: "ecotoxicology", text: () => "coming soon", render: comingSoon },
+  { title: "Chemistry", key: "chemistry", text: chemistryText, render: (_, sample) => chemistryText(sample) ? <Tag color="blue">Available</Tag> : null },
+  { title: "Biodiversity", key: "biodiversity", text: biodiversityText, render: (_, sample) => biodiversityText(sample) ? <Tag color="blue">Available</Tag> : null },
+  { title: "Ecotoxicology", key: "ecotoxicology", text: () => "", render: () => null },
   { title: "Other", key: "other", text: () => "", render: () => null },
 ];
 
 export default function SampleCatalogue() {
   const [sea, setSea] = useState();
+  const [area, setArea] = useState();
   const [year, setYear] = useState();
   const [matrix, setMatrix] = useState();
-  const [submatrix, setSubmatrix] = useState();
+  const [layer, setLayer] = useState();
   const [keyword, setKeyword] = useState("");
   const [columnFilters, setColumnFilters] = useState({});
   const [mapOpen, setMapOpen] = useState(false);
@@ -55,18 +61,39 @@ export default function SampleCatalogue() {
     retry: false,
   });
   const samples = useMemo(() => groupSamples(data?.samples || []), [data]);
-  const records = useMemo(() => samples.flatMap(sample => sample.records), [samples]);
-  const filtered = useMemo(() => samples.filter(sample => columnDefinitions.every(column =>
-    !columnFilters[column.key] || column.text(sample).toLowerCase().includes(columnFilters[column.key].trim().toLowerCase())
-  ) && sample.records.some(record => {
-    return (!sea || seaName(record.row.name_of_sea) === sea) &&
-      (!year || yearOf(record.row) === year) &&
-      (!matrix || sampleValue(record.row.sample_matrix) === matrix) &&
-      (!submatrix || sampleValue(record.row.sub_matrix) === submatrix) &&
-      (!keyword.trim() || ["sample_code", "sample_tag", "source_sample_code", "sample_description"].some(field =>
-        sampleValue(record.row[field]).toLowerCase().includes(keyword.trim().toLowerCase())
-      ));
-  })), [samples, sea, year, matrix, submatrix, keyword, columnFilters]);
+  const { filtered, facetOptions } = useMemo(() => {
+    const selected = { sea, area, year, matrix, layer };
+    const keys = Object.keys(facetValues);
+    const all = Object.fromEntries(keys.map(key => [key, new Set()]));
+    const available = Object.fromEntries(keys.map(key => [key, new Set()]));
+    const filtered = [];
+    const search = keyword.trim().toLowerCase();
+    for (const sample of samples) {
+      const matchesColumns = columnDefinitions.every(column =>
+        !columnFilters[column.key] || column.text(sample).toLowerCase().includes(columnFilters[column.key].trim().toLowerCase())
+      );
+      let matchesSample = false;
+      for (const { row } of sample.records) {
+        const values = Object.fromEntries(keys.map(key => [key, facetValues[key](row)]));
+        keys.forEach(key => { if (values[key]) all[key].add(values[key]); });
+        if (!matchesColumns || (search && !["sample_code", "sample_tag", "source_sample_code", "sample_description"].some(field =>
+          sampleValue(row[field]).toLowerCase().includes(search)
+        ))) continue;
+        const mismatches = keys.filter(key => selected[key] && values[key] !== selected[key]);
+        if (!mismatches.length) matchesSample = true;
+        keys.forEach(key => {
+          if (values[key] && (mismatches.length === 0 || (mismatches.length === 1 && mismatches[0] === key))) {
+            available[key].add(values[key]);
+          }
+        });
+      }
+      if (matchesSample) filtered.push(sample);
+    }
+    const facetOptions = Object.fromEntries(keys.map(key => [key, [...all[key]]
+      .sort((a, b) => a.localeCompare(b))
+      .map(value => ({ value, label: value, disabled: !available[key].has(value) }))]));
+    return { filtered, facetOptions };
+  }, [samples, sea, area, year, matrix, layer, keyword, columnFilters]);
   const stationData = useMemo(() => collectStations(filtered), [filtered]);
   const columns = columnDefinitions.map(({ text, sortValue, ...column }) => ({
     ...column,
@@ -90,8 +117,7 @@ export default function SampleCatalogue() {
     ),
     } : {}),
   }));
-  const reset = () => { setSea(undefined); setYear(undefined); setMatrix(undefined); setSubmatrix(undefined); setKeyword(""); setColumnFilters({}); };
-  const seaOptions = options(records.map(record => seaName(record.row.name_of_sea)));
+  const reset = () => { setSea(undefined); setArea(undefined); setYear(undefined); setMatrix(undefined); setLayer(undefined); setKeyword(""); setColumnFilters({}); };
   return (
     <ConfigProvider theme={{ token: { fontFamily: "inherit", colorPrimary: "#2a6ca3" } }}>
       <Layout title="Sample catalogue">
@@ -100,11 +126,12 @@ export default function SampleCatalogue() {
           <Typography.Paragraph>Explore samples from sampling campaigns across the ONE-BLUE CECsMarineDB.</Typography.Paragraph>
           <Card className="sample-catalogue-filters" title={<Space><FlaskConical size={18} aria-hidden="true" />Filter samples</Space>}>
             <Row gutter={[16, 16]}>
-              <Col xs={24} sm={12} lg={6}><label htmlFor="sample-sea">Sea</label><Select id="sample-sea" showSearch allowClear placeholder="All seas" value={sea} onChange={setSea} options={seaOptions} optionFilterProp="label" /></Col>
-              <Col xs={24} sm={12} lg={6}><label htmlFor="sample-year">Sampling year</label><Select id="sample-year" showSearch allowClear placeholder="All years" value={year} onChange={setYear} options={options(records.map(record => yearOf(record.row)))} /></Col>
-              <Col xs={24} sm={12} lg={6}><label htmlFor="sample-matrix">Matrix</label><Select id="sample-matrix" showSearch allowClear placeholder="All matrices" value={matrix} onChange={setMatrix} options={options(records.map(record => sampleValue(record.row.sample_matrix)))} /></Col>
-              <Col xs={24} sm={12} lg={6}><label htmlFor="sample-submatrix">Submatrix</label><Select id="sample-submatrix" showSearch allowClear placeholder="Search submatrices" value={submatrix} onChange={setSubmatrix} options={options(records.map(record => sampleValue(record.row.sub_matrix)))} /></Col>
-              <Col xs={24} sm={12} lg={12}><label htmlFor="sample-keyword">Search samples</label><Input id="sample-keyword" allowClear placeholder="Sample code, tag or description" value={keyword} onChange={event => setKeyword(event.target.value)} /></Col>
+              <Col xs={24} sm={12} lg={8}><label htmlFor="sample-sea">Sea</label><Select id="sample-sea" showSearch allowClear placeholder="All seas" value={sea} onChange={setSea} options={facetOptions.sea} optionFilterProp="label" /></Col>
+              <Col xs={24} sm={12} lg={8}><label htmlFor="sample-area">Area</label><Select id="sample-area" showSearch allowClear placeholder="Search areas" value={area} onChange={setArea} options={facetOptions.area} /></Col>
+              <Col xs={24} sm={12} lg={8}><label htmlFor="sample-year">Sampling year</label><Select id="sample-year" showSearch allowClear placeholder="All years" value={year} onChange={setYear} options={facetOptions.year} /></Col>
+              <Col xs={24} sm={12} lg={8}><label htmlFor="sample-matrix">Matrix</label><Select id="sample-matrix" showSearch allowClear placeholder="All matrices" value={matrix} onChange={setMatrix} options={facetOptions.matrix} /></Col>
+              <Col xs={24} sm={12} lg={8}><label htmlFor="sample-layer">Layers</label><Select id="sample-layer" showSearch allowClear placeholder="All layers" value={layer} onChange={setLayer} options={facetOptions.layer} /></Col>
+              <Col xs={24} sm={12} lg={8}><label htmlFor="sample-keyword">Search samples</label><Input id="sample-keyword" allowClear placeholder="Sample code, tag or description" value={keyword} onChange={event => setKeyword(event.target.value)} /></Col>
               <Col xs={24} lg={6} className="sample-catalogue-reset"><Button icon={<RotateCcw size={16} aria-hidden="true" />} onClick={reset}>Clear filters</Button></Col>
             </Row>
           </Card>
@@ -112,6 +139,7 @@ export default function SampleCatalogue() {
           {isError && <Alert type="error" showIcon message="Unable to load the sample catalogue" description={error.message} action={<Button onClick={() => refetch()}>Retry</Button>} />}
           {data && <>
             {data.failedResults.length > 0 && <Alert type="warning" showIcon message="Some chemistry results could not be loaded" description={<><p>{data.failedResults.join("; ")}</p><Button size="small" onClick={() => refetch()}>Retry</Button></>} />}
+            {data.failedBiodiversityResults.length > 0 && <Alert type="warning" showIcon message="Some biodiversity results could not be loaded" description={<><p>{data.failedBiodiversityResults.join("; ")}</p><Button size="small" onClick={() => refetch()}>Retry</Button></>} />}
             <div className="sample-catalogue-count"><Typography.Text>{filtered.length} {filtered.length === 1 ? "sample" : "samples"} found</Typography.Text>{" — "}<a href="#stations" onClick={event => { event.preventDefault(); setMapOpen(true); }}>{stationData.stations.length} {stationData.stations.length === 1 ? "station" : "stations"}</a></div>
             <Table columns={columns} dataSource={filtered} scroll={{ x: 1300 }} pagination={{ defaultPageSize: 20, showSizeChanger: true }} />
             <StationsMap open={mapOpen} onClose={() => setMapOpen(false)} stationData={stationData} />

@@ -6,7 +6,7 @@ describe('Sample catalogue', () => {
       results: {
         campaign: {
           identifier: 'campaign', title: 'Arctic campaign', theme: ['Sampling Campaign'],
-          '%Ref:distribution': [distribution('samples', 'sample.csv'), distribution('results', 'analytical_results.csv')],
+          '%Ref:distribution': [distribution('samples', 'sample.csv'), distribution('results', 'analytical_results.csv'), distribution('biodiversity', 'biodiversity_results.csv')],
         },
       },
     });
@@ -19,6 +19,7 @@ describe('Sample catalogue', () => {
       ],
     });
     cy.intercept('**/api/1/datastore/query/results?*', { count: 1, results: [{ sample_tag: 'A' }] });
+    cy.intercept('**/api/1/datastore/query/biodiversity?*', { count: 1, results: [{ sample_tag: 'B' }] });
   });
 
   it('groups samples, filters by recorded sea and links to their campaign', () => {
@@ -31,18 +32,22 @@ describe('Sample catalogue', () => {
     cy.contains('across the ONE-BLUE CECsMarineDB.').should('be.visible');
     cy.contains('Samples are grouped by sample code').should('not.exist');
     cy.contains('th', 'Other').should('exist');
+    cy.contains('th', 'Submatrix').should('not.exist');
+    cy.findByRole('combobox', { name: 'Submatrix' }).should('not.exist');
     cy.contains('tr', 'ONE-BLUE_C03_ARC24_A').within(() => {
       cy.get('td').eq(1).should('have.text', '2');
-      cy.get('td').eq(4).should('have.text', 'surface, bottom');
+      cy.get('td').eq(3).should('contain', 'Seawater').find('.ant-typography-secondary').should('have.text', 'surface, bottom');
       cy.contains('Available').should('be.visible');
+      cy.get('td').eq(6).should('have.text', 'Available');
+      cy.get('td').eq(7).should('be.empty');
       cy.get('td').eq(2).should('have.text', 'Arctic campaign').findByRole('link', { name: 'Arctic campaign' }).should('have.attr', 'href', '/dataset/campaign');
     });
     cy.contains('tr', 'ONE-BLUE_C03_ARC24_B').within(() => {
-      cy.get('td').eq(4).should('be.empty');
-      cy.get('td').eq(6).find('em').should('have.text', 'coming soon');
-      cy.get('td').eq(7).find('em').should('have.text', 'coming soon');
-      cy.get('td').eq(8).find('em').should('have.text', 'coming soon');
-      cy.get('td').eq(9).should('be.empty');
+      cy.get('td').eq(3).should('have.text', 'Sediment').find('.ant-typography-secondary').should('not.exist');
+      cy.get('td').eq(5).should('be.empty');
+      cy.get('td').eq(6).should('be.empty');
+      cy.get('td').eq(7).should('be.empty');
+      cy.get('td').eq(8).should('be.empty');
     });
     cy.findByRole('combobox', { name: 'Sea' }).click();
     cy.get('.ant-select-item-option').contains('Test Sea').click();
@@ -50,8 +55,6 @@ describe('Sample catalogue', () => {
     cy.get('.ant-select-item-option').contains('2024').click();
     cy.findByRole('combobox', { name: 'Matrix' }).click();
     cy.get('.ant-select-item-option').contains('Seawater').click();
-    cy.findByRole('combobox', { name: 'Submatrix' }).type('bot');
-    cy.get('.ant-select-item-option').contains('bottom').click();
     cy.contains('1 sample found').should('be.visible');
     cy.contains('ONE-BLUE_C03_ARC24_B').should('not.exist');
     cy.findByRole('button', { name: 'Clear filters' }).click();
@@ -85,10 +88,10 @@ describe('Sample catalogue', () => {
   it('sorts and searches columns while keeping counts and stations in sync', () => {
     cy.visit('/search/samples');
     cy.contains('2 samples found').should('be.visible');
-    cy.get('thead th').should('have.length', 10).each(header => {
+    cy.get('thead th').should('have.length', 9).each(header => {
       cy.wrap(header).find('.ant-table-column-sorters').should('exist');
     });
-    ['Sample code', 'Campaign', 'Matrix', 'Submatrix', 'Sampled'].forEach(title => {
+    ['Sample code', 'Campaign', 'Matrix', 'Sampled'].forEach(title => {
       cy.findByRole('button', { name: `Search ${title} column` }).should('exist');
     });
     ['Sample records', 'Chemistry', 'Biodiversity', 'Ecotoxicology', 'Other'].forEach(title => {
@@ -157,7 +160,7 @@ describe('Sample catalogue', () => {
     cy.visit('/sample-catalogue');
     cy.location('pathname').should('eq', '/search/samples');
     cy.findByRole('button', { name: 'Data' }).click();
-    cy.findByRole('menuitem', { name: 'Datasets' }).find('a').should('have.attr', 'href', '/search');
+    cy.findByRole('menuitem', { name: 'Access datasets' }).find('a').should('have.attr', 'href', '/search');
     cy.findByRole('menuitem', { name: 'Sample catalogue' }).find('a').should('have.attr', 'href', '/search/samples');
     cy.findByRole('menuitem', { name: 'Data dictionaries' }).find('a').should('have.attr', 'href', '/data-dictionaries');
   });
@@ -168,6 +171,80 @@ describe('Sample catalogue', () => {
     cy.findByRole('alert').should('contain', 'Unable to load the sample catalogue').and('contain', '503');
     cy.findByRole('button', { name: 'Retry' }).should('be.visible');
     cy.contains('0 samples found').should('not.exist');
+  });
+
+  it('reports biodiversity request failures without claiming a match', () => {
+    cy.intercept('**/api/1/datastore/query/biodiversity?*', { statusCode: 503, body: {} });
+    cy.visit('/search/samples');
+    cy.findByRole('alert').should('contain', 'Some biodiversity results could not be loaded').and('contain', '503');
+    cy.contains('tr', 'ONE-BLUE_C03_ARC24_A').find('td').eq(6).should('be.empty');
+  });
+
+  it('filters by recorded sea, area keywords and layer on the same record', () => {
+    cy.intercept('**/api/1/datastore/query/samples?*', {
+      count: 4,
+      results: [
+        { sample_code: 'GROUPED', sample_tag: 'A', name_of_sea: 'North Sea', name_of_area: 'Northern Coast', layer: 'surface' },
+        { sample_code: 'GROUPED', sample_tag: 'B', name_of_sea: 'Other Sea', name_of_area: 'Southern Coast', layer: 'bottom' },
+        { sample_code: 'OTHER', sample_tag: 'C', name_of_sea: 'North Sea', name_of_area: 'Southern Coast', layer: 'bottom' },
+        { sample_code: 'MISSING', sample_tag: 'D', name_of_sea: '', name_of_area: '', layer: 'N/A' },
+      ],
+    });
+    cy.visit('/search/samples');
+    cy.contains('3 samples found').should('be.visible');
+    cy.findByRole('combobox', { name: 'Sea' }).click();
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').should('have.length', 2).and('not.contain', 'Northern Coast');
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('North Sea').click();
+    cy.findByRole('combobox', { name: 'Area' }).type('sOuTh');
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').should('have.length', 1).contains('Southern Coast').click();
+    cy.findByRole('combobox', { name: 'Layers' }).click();
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').should('have.length', 2).and('not.contain', 'N/A');
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('surface').closest('.ant-select-item-option').should('have.class', 'ant-select-item-option-disabled');
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('bottom').click();
+    cy.contains('1 sample found').should('be.visible');
+    cy.contains('OTHER').should('be.visible');
+    cy.contains('GROUPED').should('not.exist');
+    cy.findByRole('combobox', { name: 'Area' }).closest('.ant-select').find('.ant-select-selector').click();
+    cy.findByRole('combobox', { name: 'Area' }).type('nOrTh');
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').should('have.length', 1).contains('Northern Coast').closest('.ant-select-item-option').should('have.class', 'ant-select-item-option-disabled');
+    cy.findByRole('button', { name: 'Clear filters' }).click();
+    cy.findByRole('combobox', { name: 'Area' }).parent().should('not.contain', 'Northern Coast');
+    cy.contains('3 samples found').should('be.visible');
+  });
+
+  it('updates facet choices from other filters, keyword and column searches', () => {
+    cy.intercept('**/api/1/datastore/query/samples?*', {
+      count: 3,
+      results: [
+        { sample_code: 'GROUP', sample_tag: 'A', name_of_sea: 'North Sea', name_of_area: 'North Coast', sample_matrix: 'Water', layer: 'surface', date_of_sampling_start: '2024-01-01' },
+        { sample_code: 'GROUP', sample_tag: 'B', name_of_sea: 'South Sea', name_of_area: 'South Coast', sample_matrix: 'Sediment', layer: 'bottom', date_of_sampling_start: '2025-01-01' },
+        { sample_code: 'OTHER', sample_tag: 'C', name_of_sea: 'South Sea', name_of_area: 'South Coast', sample_matrix: 'Water', layer: 'deep', date_of_sampling_start: '2025-01-01' },
+      ],
+    });
+    cy.visit('/search/samples');
+    cy.contains('2 samples found').should('be.visible');
+    cy.get('.sample-catalogue-filters label').then(labels => {
+      expect([...labels].map(label => label.textContent)).to.deep.equal(['Sea', 'Area', 'Sampling year', 'Matrix', 'Layers', 'Search samples']);
+    });
+    cy.findByRole('combobox', { name: 'Matrix' }).click();
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('Water').click();
+    cy.findByRole('combobox', { name: 'Layers' }).click();
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('bottom').closest('.ant-select-item-option').should('have.class', 'ant-select-item-option-disabled');
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('surface').closest('.ant-select-item-option').should('not.have.class', 'ant-select-item-option-disabled').click();
+    cy.findByRole('combobox', { name: 'Layers' }).closest('.ant-select').find('.ant-select-selector').click();
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('deep').closest('.ant-select-item-option').should('not.have.class', 'ant-select-item-option-disabled');
+    cy.findByRole('combobox', { name: 'Sea' }).click();
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('North Sea').closest('.ant-select-item-option').should('not.have.class', 'ant-select-item-option-disabled');
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('South Sea').closest('.ant-select-item-option').should('have.class', 'ant-select-item-option-disabled');
+    cy.findByLabelText('Search samples').type('OTHER');
+    cy.contains('0 samples found').should('be.visible');
+    cy.findByRole('combobox', { name: 'Layers' }).closest('.ant-select').should('contain', 'surface');
+    cy.findByRole('button', { name: 'Clear filters' }).click();
+    cy.findByRole('button', { name: 'Search Sampled column' }).click();
+    cy.findByRole('searchbox', { name: 'Search Sampled' }).type('2024{enter}');
+    cy.findByRole('combobox', { name: 'Sea' }).click();
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('North Sea').closest('.ant-select-item-option').should('not.have.class', 'ant-select-item-option-disabled');
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('South Sea').closest('.ant-select-item-option').should('not.have.class', 'ant-select-item-option-disabled');
   });
 
   it('filters recorded seas without offering missing names as an option', () => {

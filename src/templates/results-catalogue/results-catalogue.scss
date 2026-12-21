@@ -1,0 +1,46 @@
+.results-catalogue {
+  padding-top: 24px;
+  padding-bottom: 48px;
+
+  .results-catalogue-filters {
+    margin: 24px 0;
+
+    label {
+      display: block;
+      margin-bottom: 6px;
+      font-weight: 500;
+    }
+
+    .ant-select {
+      width: 100%;
+    }
+  }
+
+  .results-catalogue-reset {
+    display: flex;
+    align-items: flex-end;
+  }
+
+  .results-catalogue-loading {
+    text-align: center;
+    padding: 48px;
+  }
+
+  .results-catalogue-count {
+    margin-top: 24px;
+    font-weight: 500;
+  }
+
+  .results-sample-code {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .results-catalogue-details dl {
+    display: grid;
+    grid-template-columns: minmax(140px, 250px) 1fr;
+    gap: 4px 16px;
+    margin-top: 12px;
+    overflow-wrap: anywhere;
+  }
+}

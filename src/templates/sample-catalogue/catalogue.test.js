@@ -45,6 +45,25 @@ describe("sample catalogue", () => {
     expect(groups[0].records.map(record => record.chemistry)).toEqual(["Available", "Available", "Available"]);
   });
 
+  it("matches biodiversity results to grouped samples without treating ambiguous identifiers as matches", () => {
+    const annotated = annotateSamples(
+      { identifier: "d", title: "Campaign" },
+      [{ resource: resource("samples", "sample.csv"), rows: [
+        { sample_code: "S1", sample_tag: "A" },
+        { sample_code: "S1", sample_tag: "B" },
+        { sample_tag: "shared" },
+        { sample_tag: "shared" },
+        { sample_tag: "unmatched" },
+        {},
+      ] }],
+      [], false,
+      [{ sample_tag: "B" }, { sample_tag: "shared" }], true,
+    );
+    expect(annotated.map(sample => sample.biodiversity)).toEqual([
+      "Available", "Available", "Unavailable", "Unavailable", "No match", "Unavailable",
+    ]);
+  });
+
   it("rejects missing and invalid station coordinates", () => {
     expect(coordinates({ latitude: "5", longitude: "10" })).toEqual([5, 10]);
     expect(coordinates({ latitude: "0", longitude: "0" })).toBeNull();
@@ -92,5 +111,25 @@ describe("sample catalogue", () => {
     const data = await fetchCatalogue("/api/1");
     expect(data.samples[0].chemistry).toBe("Unavailable");
     expect(data.failedResults[0]).toContain("503");
+  });
+
+  it("loads biodiversity result files, excludes summaries, and reports partial failures", async () => {
+    const dataset = { identifier: "d", title: "Campaign", theme: ["Sampling Campaign"], "%Ref:distribution": [
+      resource("samples", "sample.csv"), resource("bio", "biodiversity_results.csv"),
+      resource("failed", "biodiversity_results_second.csv"), resource("summary", "biodiversity_summary_results.csv"),
+    ] };
+    const fetch = vi.fn(async url => {
+      if (url.includes("/search?")) return { ok: true, json: async () => ({ total: 1, results: { d: dataset } }) };
+      if (url.includes("/samples?")) return { ok: true, json: async () => ({ count: 2, results: [{ sample_tag: "A" }, { sample_tag: "B" }] }) };
+      if (url.includes("/bio?")) return { ok: true, json: async () => ({ count: 1, results: [{ sample_tag: "A" }] }) };
+      if (url.includes("/failed?")) return { ok: false, status: 503 };
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetch);
+    const data = await fetchCatalogue("/api/1");
+    expect(data.samples.map(sample => sample.biodiversity)).toEqual(["Available", "Unavailable"]);
+    expect(data.failedBiodiversityResults[0]).toContain("503");
+    expect(data.failedResults).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(4);
   });
 });
