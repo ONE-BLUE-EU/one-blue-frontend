@@ -121,4 +121,130 @@ describe('Result catalogue', () => {
     cy.findByRole('button', { name: 'Data' }).click();
     cy.findByRole('menuitem', { name: 'Result catalogue' }).find('a').should('have.attr', 'href', '/search/results');
   });
+
+  it('searches and filters bioassay records with their reported values and sample locations', () => {
+    const resource = (identifier, title) => ({ identifier, data: { title, format: 'csv', downloadURL: `https://example.test/${title}` } });
+    cy.intercept('**/api/1/search?*', { total: 1, results: {
+      dataset: { identifier: 'dataset', title: 'Bioassay campaign', '%Ref:distribution': [
+        resource('assay', 'bioassays_2025.csv'), resource('samples', 'sample.csv'),
+      ] },
+    } });
+    cy.intercept('**/datastore/query/assay?*', { count: 2, results: [
+      { main_determinand: 'NOEC', test_organism: 'Alga', result_value: '1.2000', result_unit: 'ng/L', sample_code: 'S1', analysis_id: 'A1', contributing_samples: 'TAG-A' },
+      { main_determinand: 'LOEC', test_organism: 'Alga', result_value: '≥242.4', sample_code: 'S1', analysis_id: 'A2' },
+    ] });
+    cy.intercept('**/datastore/query/samples?*', { count: 1, results: [
+      { sample_code: 'S1', name_of_sea: 'North Sea', name_of_area: 'Coast' },
+    ] });
+    cy.visit('/search/results');
+    cy.contains('2 results found').should('be.visible');
+    cy.findByRole('combobox', { name: 'Result type' }).click();
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('Ecotoxicology').click();
+    cy.findByRole('combobox', { name: 'Sea' }).click();
+    cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('North Sea').click();
+    cy.findByLabelText('Search results').type('NOEC');
+    cy.contains('1 result found').should('be.visible');
+    cy.contains('tr', 'NOEC').within(() => {
+      cy.contains('Alga').should('be.visible');
+      cy.contains('1.2').should('be.visible');
+      cy.contains('ng/L').should('be.visible');
+      cy.contains('S1').should('be.visible');
+      cy.contains('A1').should('be.visible');
+      cy.get('.ant-table-row-expand-icon').click();
+    });
+    cy.contains('dt', 'result_value').next().should('have.text', '1.2');
+    cy.contains('dt', 'contributing_samples').next().should('have.text', 'TAG-A');
+    cy.findByRole('link', { name: 'Download source file' }).should('have.attr', 'href', 'https://example.test/bioassays_2025.csv');
+  });
+
+  context('column sorting and filtering', () => {
+    beforeEach(() => {
+      const resource = (identifier, title) => ({ identifier, data: { title, format: 'csv' } });
+      cy.intercept('**/api/1/search?*', { total: 1, results: {
+        dataset: { identifier: 'dataset', title: 'Test dataset', '%Ref:distribution': [
+          resource('chem', 'analytical_results.csv'), resource('assay', 'bioassays.csv'), resource('samples', 'sample.csv'),
+        ] },
+      } });
+      cy.intercept('**/datastore/query/chem?*', { count: 2, results: [
+        { norman_substance_name: 'Zinc', concentration: '10', sample_tag: 'Z', anal_method_serial_no: '1' },
+        { norman_substance_name: 'Mercury', concentration: '2', sample_tag: 'M', anal_method_serial_no: '2' },
+      ] });
+      cy.intercept('**/datastore/query/assay?*', { count: 2, results: [
+        { main_determinand: 'LOEC', test_organism: 'Alga', result_value: '3', sample_code: 'B', analysis_id: 'A1' },
+        { main_determinand: 'NOEC', test_organism: 'Whale', result_value: '20', sample_code: 'A', analysis_id: 'A2' },
+      ] });
+      cy.intercept('**/datastore/query/samples?*', { count: 2, results: [
+        { sample_tag: 'Z', sample_code: 'CODE-Z', name_of_sea: 'North Sea' },
+        { sample_tag: 'M', sample_code: 'CODE-M', name_of_sea: 'Other Sea' },
+      ] });
+      cy.visit('/search/results');
+      cy.contains('4 results found').should('be.visible');
+    });
+
+    it('sorts result type, endpoint, subject, numeric value and sample', () => {
+      const checkOrder = (column, expected) => {
+        cy.contains('th', column).find('.ant-table-column-sorters').click();
+        cy.get('tbody tr.ant-table-row td:nth-child(4)').then(cells => {
+          expect([...cells].map(cell => cell.textContent.trim())).to.deep.equal(expected);
+        });
+      };
+      checkOrder('Result type', ['Zinc', 'Mercury', 'Alga', 'Whale']);
+      checkOrder('Endpoint or measurement', ['Zinc', 'Mercury', 'Alga', 'Whale']);
+      checkOrder('Subject', ['Alga', 'Mercury', 'Whale', 'Zinc']);
+      checkOrder('Value', ['Mercury', 'Alga', 'Zinc', 'Whale']);
+      checkOrder('Sample or group', ['Whale', 'Alga', 'Mercury', 'Zinc']);
+      cy.contains('th', 'Sample or group').find('.ant-table-column-sorters').click();
+      cy.get('tbody tr.ant-table-row td:nth-child(4)').then(cells => {
+        expect([...cells].map(cell => cell.textContent.trim())).to.deep.equal(['Zinc', 'Mercury', 'Alga', 'Whale']);
+      });
+    });
+
+    it('offers searchable endpoint and subject options and combines them with other filters', () => {
+      cy.contains('th', 'Endpoint or measurement').find('.ant-table-filter-trigger').click();
+      cy.get('.ant-dropdown:visible').within(() => {
+        cy.contains('Concentration').should('be.visible');
+        cy.contains('LOEC').should('be.visible');
+        cy.contains('NOEC').should('be.visible');
+        cy.get('input[placeholder="Search in filters"]').type('NOEC');
+        cy.contains('NOEC').click();
+        cy.contains('button', 'OK').click();
+      });
+      cy.contains('1 result found').should('be.visible');
+      cy.contains('tr', 'Whale').should('be.visible');
+      cy.contains('th', 'Subject').find('.ant-table-filter-trigger').click();
+      cy.get('.ant-dropdown:visible').within(() => {
+        cy.contains('Whale').should('be.visible').click();
+        cy.contains('Alga').should('not.exist');
+        cy.contains('button', 'OK').click();
+      });
+      cy.findByRole('combobox', { name: 'Result type' }).click();
+      cy.get('.ant-select-dropdown:visible .ant-select-item-option').contains('Chemistry').closest('.ant-select-item-option').should('have.class', 'ant-select-item-option-disabled');
+      cy.findByRole('button', { name: 'Clear filters' }).click();
+      cy.contains('4 results found').should('be.visible');
+      cy.contains('th', 'Subject').find('.ant-table-filter-trigger').click();
+      cy.get('.ant-dropdown:visible').within(() => {
+        cy.get('input[placeholder="Search in filters"]').type('mer');
+        cy.contains('Mercury').click();
+        cy.contains('button', 'OK').click();
+      });
+      cy.contains('1 result found').should('be.visible');
+      cy.contains('tr', 'Mercury').should('be.visible');
+    });
+
+    it('searches sample code and analysis columns and resets filters', () => {
+      cy.findByRole('button', { name: 'Search Sample or group column' }).click();
+      cy.findByLabelText('Search Sample or group', { selector: 'input' }).type('code-z{enter}');
+      cy.contains('1 result found').should('be.visible');
+      cy.contains('tr', 'Zinc').should('be.visible');
+      cy.findByRole('button', { name: 'Search Analysis column' }).click();
+      cy.findByLabelText('Search Analysis', { selector: 'input' }).type('method: 2{enter}');
+      cy.contains('0 results found').should('be.visible');
+      cy.findByRole('button', { name: 'Clear filters' }).click();
+      cy.contains('4 results found').should('be.visible');
+      cy.findByRole('button', { name: 'Search Analysis column' }).click();
+      cy.findByLabelText('Search Analysis', { selector: 'input' }).type('method: 2{enter}');
+      cy.contains('1 result found').should('be.visible');
+      cy.contains('tr', 'Mercury').should('be.visible');
+    });
+  });
 });

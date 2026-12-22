@@ -9,9 +9,67 @@ const resourceNames = {
   chemical_compounds: "Chemical compounds",
   biodiversity_summary_results: "Biodiversity summaries",
   biodiversity_results: "Biodiversity",
+  bioassays: "Ecotoxicology",
+  analyses: "Analysis information",
+  biota_parameters: "Biota parameters",
 };
 
-export const campaignResourceNames = ["Samples", "Chemical compounds", "Analytical methods", "Analytical results", "Biodiversity", "Biodiversity summaries"];
+export const campaignResourceNames = ["Samples", "Chemical compounds", "Analytical methods", "Analytical results", "Biodiversity", "Biodiversity summaries", "Ecotoxicology", "Biota parameters"];
+
+export function countBiotaSpecies(rows) {
+  return new Set(rows.map(row => value(row.common_name)?.toLowerCase()).filter(Boolean)).size;
+}
+
+export function biotaScientificNames(rows) {
+  const names = new Map();
+  for (const row of rows) {
+    const name = value(row.scientific_name);
+    if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+  }
+  return [...names.values()].sort((a, b) => a.localeCompare(b));
+}
+
+export async function fetchGbifSpecies(names, signal) {
+  const matches = [];
+  for (const name of names) {
+    const params = new URLSearchParams({ name, strict: "true" });
+    const response = await fetch(`https://api.gbif.org/v1/species/match?${params}`, { signal });
+    if (!response.ok) throw new Error(`GBIF request failed (${response.status})`);
+    const result = await response.json();
+    matches.push({
+      name,
+      key: result.matchType === "EXACT" && result.rank === "SPECIES" && Number.isSafeInteger(result.usageKey) && result.usageKey > 0
+        ? result.usageKey : null,
+    });
+  }
+  return matches;
+}
+
+export async function fetchGbifSpeciesImage(key, signal) {
+  const params = new URLSearchParams({ taxonKey: String(key), mediaType: "StillImage", limit: "10" });
+  const response = await fetch(`https://api.gbif.org/v1/occurrence/search?${params}`, { signal });
+  if (!response.ok) throw new Error(`GBIF image request failed (${response.status})`);
+  const data = await response.json();
+  if (!Array.isArray(data.results)) throw new Error("Invalid GBIF image response");
+  for (const occurrence of data.results) {
+    for (const media of occurrence.media || []) {
+      const license = String(media.license || "").match(/^https?:\/\/creativecommons\.org\/(licenses\/by\/(?:1\.0|2\.0|2\.5|3\.0|4\.0)|publicdomain\/zero\/1\.0)\/?$/i);
+      const creator = value(media.creator);
+      const rightsHolder = value(media.rightsHolder);
+      const licensePath = license?.[1].toLowerCase();
+      if (media.type !== "StillImage" || !/^https:\/\//i.test(media.identifier || "") || !licensePath || (licensePath.startsWith("licenses/") && !creator && !rightsHolder)) continue;
+      if (!Number.isSafeInteger(occurrence.key) || occurrence.key <= 0) continue;
+      return {
+        url: media.identifier,
+        credit: [creator, rightsHolder && rightsHolder !== creator ? rightsHolder : null].filter(Boolean).join(" / "),
+        license: `https://creativecommons.org/${licensePath}/`,
+        licenseLabel: licensePath.startsWith("licenses/") ? `CC BY ${licensePath.split("/").pop()}` : "CC0 1.0",
+        source: `https://www.gbif.org/occurrence/${occurrence.key}`,
+      };
+    }
+  }
+  return null;
+}
 
 export function isSamplingCampaign(themes) {
   return Array.isArray(themes) && themes.some(theme =>
@@ -278,6 +336,40 @@ export function buildConcentrationMatrix(rows) {
     });
   }
   return { rows: [...compounds.values()], tags: [...tags].sort(), incomplete };
+}
+
+export function buildBioassayMatrix(rows) {
+  const excluded = new Set(["sample_code", "contributing_samples", "result_value"]);
+  const fieldNames = [...new Set(rows.flatMap(row => Object.keys(row)))].filter(key => !excluded.has(key));
+  const fields = fieldNames.includes("analysis_id") ? ["analysis_id", ...fieldNames.filter(key => key !== "analysis_id")] : fieldNames;
+  const assays = new Map();
+  const samples = new Map();
+  let incomplete = 0;
+  for (const row of rows) {
+    const id = value(row.analysis_id);
+    const sample = value(row.sample_code);
+    if (!id || !sample) incomplete++;
+    if (!id) continue;
+    if (!assays.has(id)) assays.set(id, { key: id, fields: new Map(), cells: new Map() });
+    const assay = assays.get(id);
+    for (const field of fields) {
+      const fieldValue = String(row[field] ?? "").trim();
+      if (!fieldValue) continue;
+      if (!assay.fields.has(field)) assay.fields.set(field, new Set());
+      assay.fields.get(field).add(fieldValue);
+    }
+    if (!sample) continue;
+    if (!assay.cells.has(sample)) assay.cells.set(sample, []);
+    assay.cells.get(sample).push(row.result_value);
+    if (!samples.has(sample)) samples.set(sample, new Map());
+    const contributing = value(row.contributing_samples);
+    if (contributing) {
+      const analyses = samples.get(sample);
+      if (!analyses.has(id)) analyses.set(id, new Set());
+      analyses.get(id).add(contributing);
+    }
+  }
+  return { fields, rows: [...assays.values()], samples: [...samples.keys()].sort(), contributions: samples, incomplete };
 }
 
 export function formatBiodiversityMeasurement(row) {

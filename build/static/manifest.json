@@ -8,6 +8,7 @@
       "media/logo.png",
       "media/one-blue-blue.png",
       "media/eu-notice.png",
+      "media/one-blue-bck.jpg",
       "media/Roboto-Regular-webfont.woff",
       "media/Roboto-Thin-webfont.woff",
       "media/Roboto-ThinItalic-webfont.woff",
@@ -48,6 +49,10 @@
   "src/theme/images/logo.png": {
     "file": "media/logo.png",
     "src": "src/theme/images/logo.png"
+  },
+  "src/theme/images/one-blue-bck.jpg": {
+    "file": "media/one-blue-bck.jpg",
+    "src": "src/theme/images/one-blue-bck.jpg"
   },
   "src/theme/images/one-blue-blue.png": {
     "file": "media/one-blue-blue.png",

@@ -19,6 +19,7 @@ describe('Home masthead', () => {
       cy.get('.home-hero-image').then(image => {
         expect(image[0].getBoundingClientRect().height).to.equal(image[0].parentElement.getBoundingClientRect().height);
       });
+
     });
     cy.get('.dc-footer .social').next('.footer-user-area').findByRole('link', { name: 'User area' })
       .should('have.attr', 'href', '/user').and('have.css', 'border-radius', '8px').and('have.css', 'font-size', '14px');
@@ -32,6 +33,19 @@ describe('Home masthead', () => {
     cy.findByRole('menuitem', { name: 'Sample catalogue' }).should('be.visible');
     cy.focused().should('have.attr', 'role', 'menuitem');
     cy.location('pathname').should('eq', '/');
+  });
+
+  [1100, 375].forEach(width => {
+    it(`uses the homepage masthead background on other pages at ${width}px`, () => {
+      cy.viewport(width, 700);
+      cy.visit('/');
+      cy.get('.home-layout').should('have.css', 'background-image').then(background => {
+        expect(background).to.contain('linear-gradient');
+        cy.visit('/about');
+        cy.get('.site-header').should('have.css', 'background-image', background);
+        cy.get('.dc-main-navigation').should('have.css', 'background-color', 'rgba(0, 0, 0, 0)');
+      });
+    });
   });
 
   it('counts campaign datasets, sample records and result records across datasets', () => {

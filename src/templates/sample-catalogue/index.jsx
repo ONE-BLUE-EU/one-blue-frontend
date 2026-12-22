@@ -18,6 +18,7 @@ const facetValues = {
   layer: row => sampleValue(row.layer),
 };
 const values = (sample, field, fallback = "Unavailable") => [...new Set(sample.records.map(record => sampleValue(record.row[field])).filter(Boolean))].join(", ") || fallback;
+const commonNames = sample => [...new Set(sample.records.flatMap(record => record.commonNames))].join(", ");
 const campaignsOf = sample => [...new Map(sample.records.map(record => [record.datasetId, record])).values()];
 const tagsOf = sample => new Set(sample.records.map(record => sampleValue(record.row.sample_tag)).filter(Boolean));
 const recordsText = sample => {
@@ -28,6 +29,7 @@ const recordsText = sample => {
 const sampledText = sample => [...new Set(sample.records.map(record => sampleValue(record.row.date_of_sampling_start).split(" ")[0].split("T")[0]).filter(Boolean))].join(", ") || "Unavailable";
 const chemistryText = sample => sample.records.some(record => record.chemistry === "Available") ? "Available" : "";
 const biodiversityText = sample => sample.records.some(record => record.biodiversity === "Available") ? "Available" : "";
+const ecotoxicologyText = sample => sample.records.some(record => record.ecotoxicology === "Available") ? "Available" : "";
 const searchableColumns = new Set(["sample", "campaign", "matrix", "date"]);
 const columnDefinitions = [
   { title: "Sample code", key: "sample", text: sample => sample.code || "Unavailable", render: (_, sample) => <Typography.Text strong>{sample.code || "Unavailable"}</Typography.Text> },
@@ -35,12 +37,12 @@ const columnDefinitions = [
   { title: "Campaign", key: "campaign", text: sample => campaignsOf(sample).map(record => record.campaign).join(" "), render: (_, sample) =>
     <Space direction="vertical" size={0}>{campaignsOf(sample).map(record => <Link key={record.datasetId} to={`/dataset/${encodeURIComponent(record.datasetId)}`}>{record.campaign}</Link>)}</Space> },
   { title: "Matrix", key: "matrix", text: sample => values(sample, "sample_matrix"), render: (_, sample) => (
-    <>{values(sample, "sample_matrix")}{values(sample, "sub_matrix", "") && <div><Typography.Text type="secondary">{values(sample, "sub_matrix", "")}</Typography.Text></div>}</>
+    <>{values(sample, "sample_matrix")}{values(sample, "sub_matrix", "") && <div><Typography.Text type="secondary">{values(sample, "sub_matrix", "")}</Typography.Text></div>}{commonNames(sample) && <div><Typography.Text type="secondary">{commonNames(sample)}</Typography.Text></div>}</>
   ) },
   { title: "Sampled", key: "date", text: sampledText, render: (_, sample) => sampledText(sample) },
   { title: "Chemistry", key: "chemistry", text: chemistryText, render: (_, sample) => chemistryText(sample) ? <Tag color="blue">Available</Tag> : null },
   { title: "Biodiversity", key: "biodiversity", text: biodiversityText, render: (_, sample) => biodiversityText(sample) ? <Tag color="blue">Available</Tag> : null },
-  { title: "Ecotoxicology", key: "ecotoxicology", text: () => "", render: () => null },
+  { title: "Ecotoxicology", key: "ecotoxicology", text: ecotoxicologyText, render: (_, sample) => ecotoxicologyText(sample) ? <Tag color="blue">Available</Tag> : null },
   { title: "Other", key: "other", text: () => "", render: () => null },
 ];
 
@@ -140,6 +142,8 @@ export default function SampleCatalogue() {
           {data && <>
             {data.failedResults.length > 0 && <Alert type="warning" showIcon message="Some chemistry results could not be loaded" description={<><p>{data.failedResults.join("; ")}</p><Button size="small" onClick={() => refetch()}>Retry</Button></>} />}
             {data.failedBiodiversityResults.length > 0 && <Alert type="warning" showIcon message="Some biodiversity results could not be loaded" description={<><p>{data.failedBiodiversityResults.join("; ")}</p><Button size="small" onClick={() => refetch()}>Retry</Button></>} />}
+            {data.failedEcotoxicologyResults.length > 0 && <Alert type="warning" showIcon message="Some ecotoxicology results could not be loaded" description={<><p>{data.failedEcotoxicologyResults.join("; ")}</p><Button size="small" onClick={() => refetch()}>Retry</Button></>} />}
+            {data.failedBiotaParameters.length > 0 && <Alert type="warning" showIcon message="Some biota parameters could not be loaded" description={<><p>{data.failedBiotaParameters.join("; ")}</p><Button size="small" onClick={() => refetch()}>Retry</Button></>} />}
             <div className="sample-catalogue-count"><Typography.Text>{filtered.length} {filtered.length === 1 ? "sample" : "samples"} found</Typography.Text>{" — "}<a href="#stations" onClick={event => { event.preventDefault(); setMapOpen(true); }}>{stationData.stations.length} {stationData.stations.length === 1 ? "station" : "stations"}</a></div>
             <Table columns={columns} dataSource={filtered} scroll={{ x: 1300 }} pagination={{ defaultPageSize: 20, showSizeChanger: true }} />
             <StationsMap open={mapOpen} onClose={() => setMapOpen(false)} stationData={stationData} />

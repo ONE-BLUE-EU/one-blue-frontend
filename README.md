@@ -18,15 +18,22 @@ Sampling Campaign datasets are prioritized by default.
 The Sample catalogue (`/search/samples`) brings together samples from Sampling
 Campaign datasets. Search and filter samples by location, year, matrix and
 layer, explore sampling stations on a map, and follow links to campaigns.
-Available chemistry and biodiversity results are identified where they can be
-matched to samples.
+For biota samples, matching biota parameter files provide common species names
+shown beneath the matrix; failed parameter requests are reported.
+Available chemistry, biodiversity and ecotoxicology results are identified
+where they can be matched to samples. Ecotoxicology matches use sample
+identifiers from bioassay and ecotoxicology-results CSV files; a blank cell
+does not establish that no results exist. Failed result requests are reported.
 
 ## Result catalogue
 
 The Result catalogue (`/search/results`) brings together chemical,
-biodiversity and ecotoxicology results, including biodiversity summaries.
+biodiversity and ecotoxicology results, including bioassays and biodiversity
+summaries.
 Search and filter records by result type, campaign and location, inspect
 their source fields, and open the associated datasets or download source files.
+Columns can also be sorted and searched, with selectable endpoint and subject
+filters.
 The catalogue indexes recognized result files; other result types or naming
 conventions are not yet included.
 
@@ -37,10 +44,19 @@ dictionaries and inspect their fields, descriptions and constraints.
 
 ## Dataset Data tab
 
-Sampling Campaign dataset pages summarize samples, locations, chemical analyses
-and available biodiversity results. Users can explore tables and download full
+Sampling Campaign dataset pages summarize samples, locations, chemical analyses,
+available biodiversity results and ecotoxicology bioassays. Users can explore tables and download full
 files or available subsets. Chemical groups are classified using the hosted
 ONE-BLUE suspect list. Other datasets provide their original files for download.
+Ecotoxicology results are shown by analysis ID and sample code, with contributing
+samples available from each sample column. Campaign analyses CSV files are
+available as **Analysis information** in the Samples download menu. Biota
+parameter files are also available there. Campaigns with biota parameter files
+show the number of distinct common names as a species count, and the overview
+links exact scientific-name matches to GBIF species pages.
+The overview includes a manually controlled species slideshow with openly
+licensed GBIF observation images and overlaid attribution and licence links;
+these are not campaign photos.
 
 ## Requirements
 - Node ^16

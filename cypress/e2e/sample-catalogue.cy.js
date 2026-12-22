@@ -6,7 +6,7 @@ describe('Sample catalogue', () => {
       results: {
         campaign: {
           identifier: 'campaign', title: 'Arctic campaign', theme: ['Sampling Campaign'],
-          '%Ref:distribution': [distribution('samples', 'sample.csv'), distribution('results', 'analytical_results.csv'), distribution('biodiversity', 'biodiversity_results.csv')],
+          '%Ref:distribution': [distribution('samples', 'sample.csv'), distribution('results', 'analytical_results.csv'), distribution('biodiversity', 'biodiversity_results.csv'), distribution('bioassays', 'bioassays.csv')],
         },
       },
     });
@@ -20,6 +20,7 @@ describe('Sample catalogue', () => {
     });
     cy.intercept('**/api/1/datastore/query/results?*', { count: 1, results: [{ sample_tag: 'A' }] });
     cy.intercept('**/api/1/datastore/query/biodiversity?*', { count: 1, results: [{ sample_tag: 'B' }] });
+    cy.intercept('**/api/1/datastore/query/bioassays?*', { count: 1, results: [{ sample_code: 'ONE-BLUE_C03_ARC24_A' }] });
   });
 
   it('groups samples, filters by recorded sea and links to their campaign', () => {
@@ -39,7 +40,7 @@ describe('Sample catalogue', () => {
       cy.get('td').eq(3).should('contain', 'Seawater').find('.ant-typography-secondary').should('have.text', 'surface, bottom');
       cy.contains('Available').should('be.visible');
       cy.get('td').eq(6).should('have.text', 'Available');
-      cy.get('td').eq(7).should('be.empty');
+      cy.get('td').eq(7).should('have.text', 'Available');
       cy.get('td').eq(2).should('have.text', 'Arctic campaign').findByRole('link', { name: 'Arctic campaign' }).should('have.attr', 'href', '/dataset/campaign');
     });
     cy.contains('tr', 'ONE-BLUE_C03_ARC24_B').within(() => {
@@ -178,6 +179,48 @@ describe('Sample catalogue', () => {
     cy.visit('/search/samples');
     cy.findByRole('alert').should('contain', 'Some biodiversity results could not be loaded').and('contain', '503');
     cy.contains('tr', 'ONE-BLUE_C03_ARC24_A').find('td').eq(6).should('be.empty');
+  });
+
+  it('reports ecotoxicology request failures without claiming a match', () => {
+    cy.intercept('**/api/1/datastore/query/bioassays?*', { statusCode: 503, body: {} });
+    cy.visit('/search/samples');
+    cy.findByRole('alert').should('contain', 'Some ecotoxicology results could not be loaded').and('contain', '503');
+    cy.contains('tr', 'ONE-BLUE_C03_ARC24_A').find('td').eq(7).should('be.empty');
+  });
+
+  it('shows matched biota common names below the matrix alongside submatrices', () => {
+    const distribution = (identifier, title) => ({ identifier, data: { title, format: 'csv' } });
+    cy.intercept('**/api/1/search?*', { total: 1, results: {
+      campaign: { identifier: 'campaign', title: 'Campaign', theme: ['Sampling Campaign'], '%Ref:distribution': [
+        distribution('samples', 'sample.csv'), distribution('biota', 'biota_parameters.csv'),
+      ] },
+    } });
+    cy.intercept('**/api/1/datastore/query/samples?*', { count: 3, results: [
+      { sample_code: 'S1', sample_tag: 'A', sample_matrix: 'Biota', sub_matrix: 'Tissue' },
+      { sample_code: 'S1', sample_tag: 'B', sample_matrix: 'Biota' },
+      { sample_code: 'S2', sample_matrix: 'Biota' },
+    ] });
+    cy.intercept('**/api/1/datastore/query/biota?*', { count: 2, results: [
+      { sample_code: 'S1', common_name: 'Anchovy' }, { sample_tag: 'B', common_name: 'Sardine' },
+    ] });
+    cy.visit('/search/samples');
+    cy.contains('2 samples found').should('be.visible');
+    cy.contains('tr', 'S1').find('td').eq(3).within(() => {
+      cy.contains('Biota').should('be.visible');
+      cy.get('.ant-typography-secondary').should('have.length', 2).first().should('have.text', 'Tissue');
+      cy.get('.ant-typography-secondary').last().should('have.text', 'Anchovy, Sardine');
+    });
+    cy.contains('tr', 'S2').find('td').eq(3).should('have.text', 'Biota').find('.ant-typography-secondary').should('not.exist');
+    cy.intercept('**/api/1/datastore/query/biota?*', { statusCode: 503 });
+    cy.reload();
+    cy.findByRole('alert').should('contain', 'Some biota parameters could not be loaded').and('contain', '503');
+    cy.contains('tr', 'S1').find('td').eq(3).should('not.contain', 'Anchovy');
+  });
+
+  it('uses the ONE-BLUE favicon', () => {
+    cy.visit('/search/samples');
+    cy.get('link[rel="icon"]').should('have.attr', 'href', '/one-blue-favicon.png');
+    cy.request('/one-blue-favicon.png').its('headers.content-type').should('include', 'image/png');
   });
 
   it('filters by recorded sea, area keywords and layer on the same record', () => {

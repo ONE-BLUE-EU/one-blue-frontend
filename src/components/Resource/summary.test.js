@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Papa from "papaparse";
-import { biodiversityDescription, biodiversitySummaryGroups, buildBiodiversityMatrix, buildConcentrationMatrix, campaignStatistics, chemicalGroupDownloadLabel, chemicalGroupSummary, compareTableValues, concentrationLimitTooltip, exportCsv, fetchChemicalClassification, fetchResourceRows, formatConcentration, formatTableValue, getResourceFormat, getResourceName, isSamplingCampaign, sampleMatrixGroups, summarizeAnalyticalResults, summarizeSamples, temporalRange } from "./summary";
+import { biodiversityDescription, biodiversitySummaryGroups, biotaScientificNames, buildBiodiversityMatrix, buildBioassayMatrix, buildConcentrationMatrix, campaignStatistics, chemicalGroupDownloadLabel, chemicalGroupSummary, compareTableValues, concentrationLimitTooltip, countBiotaSpecies, exportCsv, fetchChemicalClassification, fetchGbifSpecies, fetchGbifSpeciesImage, fetchResourceRows, formatConcentration, formatTableValue, getResourceFormat, getResourceName, isSamplingCampaign, sampleMatrixGroups, summarizeAnalyticalResults, summarizeSamples, temporalRange } from "./summary";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -224,8 +224,91 @@ describe("resource labels", () => {
 
   it("uses the filename when the title does not identify a known resource", () => {
     expect(getResourceName({ data: { title: "Uploaded file", downloadURL: "https://example.test/sample_2025.csv" } })).toBe("Samples");
+    expect(getResourceName({ data: { title: "bioassays_2026-12-21.csv" } })).toBe("Ecotoxicology");
+    expect(getResourceName({ data: { title: "Uploaded file", downloadURL: "https://example.test/bioassays_2026.csv" } })).toBe("Ecotoxicology");
+    expect(getResourceName({ data: { title: "analyses_campaign.csv" } })).toBe("Analysis information");
+    expect(getResourceName({ data: { title: "Uploaded file", downloadURL: "https://example.test/analyses_campaign.csv" } })).toBe("Analysis information");
+    expect(getResourceName({ data: { title: "Uploaded file", downloadURL: "https://example.test/biota_parameters_campaign.csv" } })).toBe("Biota parameters");
     expect(getResourceFormat({ data: { mediaType: "text/csv" } })).toBe("csv");
     expect(getResourceFormat({ data: { format: "CSV" } })).toBe("csv");
+  });
+});
+
+describe("biota campaign statistics", () => {
+  it("counts distinct nonempty common names", () => {
+    expect(countBiotaSpecies([{ common_name: "Anchovy" }, { common_name: " anchovy " }, { common_name: "Sardine" }, { common_name: "N/A" }, { common_name: null }])).toBe(2);
+    expect(countBiotaSpecies([])).toBe(0);
+  });
+
+  it("deduplicates scientific names and only links exact GBIF species matches", async () => {
+    expect(biotaScientificNames([{ scientific_name: " Engraulis encrasicolus " }, { scientific_name: "engraulis encrasicolus" }, { scientific_name: "N/A" }])).toEqual(["Engraulis encrasicolus"]);
+    const fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ matchType: "EXACT", rank: "SPECIES", usageKey: 2414031 }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ matchType: "HIGHERRANK", rank: "GENUS", usageKey: 123 }) });
+    vi.stubGlobal("fetch", fetch);
+    expect(await fetchGbifSpecies(["Engraulis encrasicolus", "Unknown species"])).toEqual([
+      { name: "Engraulis encrasicolus", key: 2414031 }, { name: "Unknown species", key: null },
+    ]);
+    expect(fetch.mock.calls[0][0]).toContain("strict=true");
+    expect(fetch.mock.calls[0][0]).toContain("name=Engraulis+encrasicolus");
+  });
+
+  it("reports GBIF request failures", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 503 }));
+    await expect(fetchGbifSpecies(["Engraulis encrasicolus"])).rejects.toThrow("503");
+  });
+
+  it("uses only attributable openly licensed GBIF images", async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ results: [{
+      key: 123,
+      media: [
+        { type: "StillImage", identifier: "https://example.test/nc.jpg", license: "https://creativecommons.org/licenses/by-nc/4.0/", creator: "A" },
+        { type: "StillImage", identifier: "https://example.test/no-credit.jpg", license: "https://creativecommons.org/licenses/by/4.0/" },
+        { type: "StillImage", identifier: "https://example.test/fish.jpg", license: "http://creativecommons.org/licenses/by/4.0/", creator: "A", rightsHolder: "B" },
+      ],
+    }] }) });
+    vi.stubGlobal("fetch", fetch);
+    expect(await fetchGbifSpeciesImage(2414031)).toEqual({
+      url: "https://example.test/fish.jpg", credit: "A / B",
+      license: "https://creativecommons.org/licenses/by/4.0/", licenseLabel: "CC BY 4.0",
+      source: "https://www.gbif.org/occurrence/123",
+    });
+    expect(fetch.mock.calls[0][0]).toContain("taxonKey=2414031");
+    fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ results: [{ key: 1, media: [{ type: "StillImage", identifier: "https://example.test/fish.jpg", license: "https://creativecommons.org/publicdomain/zero/1.0/" }] }] }) });
+    expect((await fetchGbifSpeciesImage(1)).licenseLabel).toBe("CC0 1.0");
+    fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ results: [{ key: 1, media: [{ type: "StillImage", identifier: "https://example.test/fish.jpg", license: "unknown" }] }] }) });
+    expect(await fetchGbifSpeciesImage(1)).toBeNull();
+  });
+
+  it("reports unavailable and malformed GBIF image responses", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({}) }));
+    await expect(fetchGbifSpeciesImage(1)).rejects.toThrow("503");
+    await expect(fetchGbifSpeciesImage(1)).rejects.toThrow("Invalid GBIF image response");
+  });
+});
+
+describe("bioassay data", () => {
+  it("pivots by analysis and sample without dropping repeated or conflicting values", () => {
+    const matrix = buildBioassayMatrix([
+      { bioassay_name: "Test", analysis_id: "A", sample_code: "S1", result_value: "≥2", contributing_samples: "P1" },
+      { analysis_id: "A", bioassay_name: "Other", sample_code: "S1", result_value: "1.200", contributing_samples: "P2" },
+      { analysis_id: "B", bioassay_name: "Test", sample_code: "S1", result_value: 0, contributing_samples: "P3" },
+      { analysis_id: "A", sample_code: "S2", result_value: null },
+      { analysis_id: "B", sample_code: "", result_value: "3" },
+      { analysis_id: "", sample_code: "S3", result_value: "4" },
+    ]);
+    expect(matrix.rows).toHaveLength(2);
+    expect(matrix.fields[0]).toBe("analysis_id");
+    expect(matrix.samples).toEqual(["S1", "S2"]);
+    expect(matrix.fields).not.toContain("contributing_samples");
+    expect([...matrix.rows[0].fields.get("bioassay_name")]).toEqual(["Test", "Other"]);
+    expect(matrix.rows[0].cells.get("S1")).toEqual(["≥2", "1.200"]);
+    expect(matrix.rows[1].cells.get("S1")).toEqual([0]);
+    expect([...matrix.contributions.get("S1").get("A")]).toEqual(["P1", "P2"]);
+    expect([...matrix.contributions.get("S1").get("B")]).toEqual(["P3"]);
+    expect(matrix.incomplete).toBe(2);
   });
 });
 

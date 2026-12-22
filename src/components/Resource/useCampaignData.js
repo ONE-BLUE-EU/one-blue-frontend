@@ -21,7 +21,7 @@ export default function useCampaignData(resources, enabled) {
       name,
       files: matching.map(file => file.resource),
       rows: matching.length && matching.every(file => file.query.isSuccess) ? matching.flatMap(file => file.query.data) : null,
-      loading: matching.some(file => file.query.isPending),
+      loading: matching.some(file => file.query.isLoading),
       error: matching.find(file => file.query.isError)?.query.error,
       retry: () => matching.filter(file => file.query.isError).forEach(file => file.query.refetch()),
     };

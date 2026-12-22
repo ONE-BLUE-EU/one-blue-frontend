@@ -1,3 +1,15 @@
+.App {
+  --masthead-background: linear-gradient(90deg, #08283f 0%, #0c4665 100%);
+}
+
+.site-header {
+  background: var(--masthead-background);
+}
+
+.dc-main-navigation {
+  background: transparent;
+}
+
 .dc-main-navigation .data-navigation-button {
   border: 0;
   background: transparent;

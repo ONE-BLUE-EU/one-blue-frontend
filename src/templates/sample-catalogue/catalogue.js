@@ -20,6 +20,20 @@ export function isSampleResource(resource) {
     [data.title || "", filename].some(name => /^samples?(?:[_. -]|$)/i.test(name));
 }
 
+function isEcotoxicologyResource(resource) {
+  const data = resource.data || {};
+  const filename = (data.downloadURL || data.accessURL || "").split("/").pop()?.split("?")[0] || "";
+  return getResourceFormat(resource) === "csv" &&
+    [data.title || "", filename].some(name => /^(?:bioassays|ecotoxicology_results)(?:[_. -]|$)/i.test(name));
+}
+
+function isBiotaResource(resource) {
+  const data = resource.data || {};
+  const filename = (data.downloadURL || data.accessURL || "").split("/").pop()?.split("?")[0] || "";
+  return getResourceFormat(resource) === "csv" &&
+    [data.title || "", filename].some(name => /^biota_parameters(?:[_. -]|$)/i.test(name));
+}
+
 export async function fetchCampaigns(apiURL, signal) {
   const datasets = [];
   let total;
@@ -44,7 +58,7 @@ function identifiers(row) {
   return [...new Set(["sample_tag", "sample_code", "source_sample_code"].map(field => text(row[field])).filter(Boolean))];
 }
 
-function resultStatuses(samples, resultRows, resultsAvailable) {
+function sampleIdentifiers(samples) {
   const sampleIds = new Map();
   for (const sample of samples) {
     for (const id of identifiers(sample.row)) {
@@ -52,6 +66,11 @@ function resultStatuses(samples, resultRows, resultsAvailable) {
       sampleIds.get(id).add(sample.matchKey);
     }
   }
+  return sampleIds;
+}
+
+function resultStatuses(samples, resultRows, resultsAvailable) {
+  const sampleIds = sampleIdentifiers(samples);
   const matched = new Set();
   const ambiguous = new Set();
   for (const result of resultRows) {
@@ -66,7 +85,7 @@ function resultStatuses(samples, resultRows, resultsAvailable) {
   );
 }
 
-export function annotateSamples(dataset, sampleResources, resultRows, resultsAvailable, biodiversityRows = [], biodiversityAvailable = false) {
+export function annotateSamples(dataset, sampleResources, resultRows, resultsAvailable, biodiversityRows = [], biodiversityAvailable = false, ecotoxicologyRows = [], ecotoxicologyAvailable = false, biotaRows = []) {
   const samples = sampleResources.flatMap(({ resource, rows }) => rows.map((row, index) => ({
     key: `${dataset.identifier}:${resource.identifier}:${index}`,
     matchKey: text(row.sample_code) ? `code:${text(row.sample_code)}` : `missing:${resource.identifier}:${index}`,
@@ -77,7 +96,22 @@ export function annotateSamples(dataset, sampleResources, resultRows, resultsAva
   })));
   const chemistry = resultStatuses(samples, resultRows, resultsAvailable);
   const biodiversity = resultStatuses(samples, biodiversityRows, biodiversityAvailable);
-  return samples.map((sample, index) => ({ ...sample, chemistry: chemistry[index], biodiversity: biodiversity[index] }));
+  const ecotoxicology = resultStatuses(samples, ecotoxicologyRows, ecotoxicologyAvailable);
+  const sampleIds = sampleIdentifiers(samples);
+  const namesBySample = new Map();
+  for (const row of biotaRows) {
+    const name = text(row.common_name);
+    if (!name) continue;
+    const candidates = new Set(identifiers(row).flatMap(id => [...(sampleIds.get(id) || [])]));
+    if (candidates.size !== 1) continue;
+    const key = [...candidates][0];
+    if (!namesBySample.has(key)) namesBySample.set(key, new Set());
+    namesBySample.get(key).add(name);
+  }
+  return samples.map((sample, index) => ({
+    ...sample, chemistry: chemistry[index], biodiversity: biodiversity[index], ecotoxicology: ecotoxicology[index],
+    commonNames: /^biota$/i.test(text(sample.row.sample_matrix)) ? [...(namesBySample.get(sample.matchKey) || [])] : [],
+  }));
 }
 
 export function groupSamples(records) {
@@ -103,14 +137,18 @@ export async function fetchCatalogue(apiURL, signal) {
     const biodiversityFiles = resources.filter(resource =>
       getResourceFormat(resource) === "csv" && getResourceName(resource) === "Biodiversity"
     );
+    const ecotoxicologyFiles = resources.filter(isEcotoxicologyResource);
+    const biotaFiles = resources.filter(isBiotaResource);
     const samples = await Promise.all(sampleFiles.map(async resource => ({
       resource,
       rows: await fetchResourceRows(apiURL, resource.identifier, signal),
     })));
-    if (!sampleFiles.length) return { samples: [], failedResults: [], failedBiodiversityResults: [] };
-    const [results, biodiversityResults] = await Promise.all([
+    if (!sampleFiles.length) return { samples: [], failedResults: [], failedBiodiversityResults: [], failedEcotoxicologyResults: [], failedBiotaParameters: [] };
+    const [results, biodiversityResults, ecotoxicologyResults, biotaResults] = await Promise.all([
       Promise.allSettled(resultFiles.map(resource => fetchResourceRows(apiURL, resource.identifier, signal))),
       Promise.allSettled(biodiversityFiles.map(resource => fetchResourceRows(apiURL, resource.identifier, signal))),
+      Promise.allSettled(ecotoxicologyFiles.map(resource => fetchResourceRows(apiURL, resource.identifier, signal))),
+      Promise.allSettled(biotaFiles.map(resource => fetchResourceRows(apiURL, resource.identifier, signal))),
     ]);
     if (signal?.aborted) throw new DOMException("Request aborted", "AbortError");
     const failures = (responses, files) => responses.flatMap((result, index) => result.status === "rejected"
@@ -118,18 +156,26 @@ export async function fetchCatalogue(apiURL, signal) {
       : []);
     const failedResults = failures(results, resultFiles);
     const failedBiodiversityResults = failures(biodiversityResults, biodiversityFiles);
+    const failedEcotoxicologyResults = failures(ecotoxicologyResults, ecotoxicologyFiles);
+    const failedBiotaParameters = failures(biotaResults, biotaFiles);
     const rows = responses => responses.flatMap(result => result.status === "fulfilled" ? result.value : []);
     return {
       samples: annotateSamples(dataset, samples, rows(results), resultFiles.length > 0 && !failedResults.length,
-        rows(biodiversityResults), biodiversityFiles.length > 0 && !failedBiodiversityResults.length),
+        rows(biodiversityResults), biodiversityFiles.length > 0 && !failedBiodiversityResults.length,
+        rows(ecotoxicologyResults), ecotoxicologyFiles.length > 0 && !failedEcotoxicologyResults.length,
+        rows(biotaResults)),
       failedResults,
       failedBiodiversityResults,
+      failedEcotoxicologyResults,
+      failedBiotaParameters,
     };
   }));
   return {
     samples: campaigns.flatMap(campaign => campaign.samples),
     failedResults: campaigns.flatMap(campaign => campaign.failedResults),
     failedBiodiversityResults: campaigns.flatMap(campaign => campaign.failedBiodiversityResults),
+    failedEcotoxicologyResults: campaigns.flatMap(campaign => campaign.failedEcotoxicologyResults),
+    failedBiotaParameters: campaigns.flatMap(campaign => campaign.failedBiotaParameters),
   };
 }
 

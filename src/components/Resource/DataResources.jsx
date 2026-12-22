@@ -1,14 +1,14 @@
 import React, { useMemo, useState } from "react";
-import { Alert, Button, Card, Dropdown, Empty, Input, message, Modal, Space, Spin, Statistic, Table, Tooltip, Typography } from "antd";
+import { Alert, Button, Card, Dropdown, Empty, Input, message, Modal, Popover, Space, Spin, Statistic, Table, Tooltip, Typography } from "antd";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Compass, Download, FlaskConical, Microscope, TestTubes, Germ } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Compass, Download, FlaskConical, Info, Microscope, TestTubes, Germ } from "lucide-react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBacterium } from "@fortawesome/free-solid-svg-icons";
 import ResourceTemplate from "./index";
 import { MapCanvas, isArcticStation } from "../../templates/sample-catalogue/StationsMap";
 import { coordinates } from "../../templates/sample-catalogue/coordinates";
 import { fetchMsfdRegions, summarizeMsfdRegions } from "./msfd";
-import { biodiversityAnalysisType, biodiversityDescription, biodiversitySummaryGroups, buildBiodiversityMatrix, buildConcentrationMatrix, campaignStatistics, chemicalGroupDownloadLabel, chemicalGroupSummary, compareTableValues, concentrationLimitTooltip, countCompounds, exportCsv, fetchChemicalClassification, formatConcentration, formatTableValue, getResourceFormat, getResourceName, sampleMatrixGroups } from "./summary";
+import { biodiversityAnalysisType, biodiversityDescription, biodiversitySummaryGroups, biotaScientificNames, buildBiodiversityMatrix, buildBioassayMatrix, buildConcentrationMatrix, campaignStatistics, chemicalGroupDownloadLabel, chemicalGroupSummary, compareTableValues, concentrationLimitTooltip, countBiotaSpecies, countCompounds, exportCsv, fetchChemicalClassification, fetchGbifSpecies, fetchGbifSpeciesImage, formatConcentration, formatTableValue, getResourceFormat, getResourceName, sampleMatrixGroups } from "./summary";
 import "./resource.scss";
 
 const displayCount = count => count === null || count === undefined ? "Unavailable" : count;
@@ -24,7 +24,7 @@ const DownloadMenu = ({ files, rows, filename, allLabel, subsets = [], otherFile
   const all = files.length === 1 && usableFiles.length === 1
     ? { key: "all", className: "campaign-download-parent", label: <a href={usableFiles[0].data.downloadURL || usableFiles[0].data.accessURL}>{allLabel}</a> }
     : { key: "all", className: "campaign-download-parent", label: allLabel, disabled: !rows };
-  const names = { "Chemical compounds": "Compounds analysed", "Analytical methods": "Analytical Methods", "Biodiversity summaries": "Biodiversity summary results" };
+  const names = { "Chemical compounds": "Compounds analysed", "Analytical methods": "Analytical Methods", "Biodiversity summaries": "Biodiversity summary results", "Analysis information": "Analysis information", "Biota parameters": "Biota parameters" };
   const items = [
     all,
     ...subsets.map((subset, index) => ({ key: `subset-${index}`, className: "campaign-download-subset", label: subset.label })),
@@ -86,8 +86,61 @@ const LoadError = ({ group }) => group.error && (
   />
 );
 
+const GbifSpeciesSlide = ({ species }) => {
+  const [imageError, setImageError] = useState(false);
+  const image = useQuery({
+    queryKey: ["gbif-species-image", species.key],
+    queryFn: ({ signal }) => fetchGbifSpeciesImage(species.key, signal),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  return (
+    <>
+      <div className="campaign-gbif-slide">
+        {image.isFetching && !image.data && <Spin size="small" aria-label={`Loading image for ${species.name}`} />}
+        {image.data && !imageError && <img src={image.data.url} alt={`GBIF observation of ${species.name}`} onError={() => setImageError(true)} />}
+        {image.isSuccess && !image.data && <span className="campaign-gbif-placeholder">No suitable image found.</span>}
+        {imageError && <span className="campaign-gbif-placeholder">Image could not be loaded.</span>}
+        <div className="campaign-gbif-overlay">
+          <a href={`https://www.gbif.org/species/${species.key}`} target="_blank" rel="noopener noreferrer">{species.name}</a>
+          {image.data && <div className="campaign-gbif-credit">
+            {image.data.credit && <>{image.data.credit} · </>}
+            <a href={image.data.license} target="_blank" rel="noopener noreferrer">{image.data.licenseLabel}</a>
+            {" · "}<a href={image.data.source} target="_blank" rel="noopener noreferrer">GBIF observation</a>
+          </div>}
+        </div>
+      </div>
+      {image.isError && <Alert type="warning" showIcon message="Unable to load GBIF image" description={image.error.message} action={<Button size="small" onClick={() => image.refetch()}>Retry</Button>} />}
+    </>
+  );
+};
+
+const GbifSpeciesSlideshow = ({ species }) => {
+  const [index, setIndex] = useState(0);
+  const current = index % species.length;
+  return (
+    <div role="region" aria-label="GBIF species slideshow">
+      <div aria-live="polite"><GbifSpeciesSlide key={species[current].name} species={species[current]} /></div>
+      {species.length > 1 && <div className="campaign-gbif-controls">
+        <Button size="small" aria-label="Previous species" icon={<ChevronLeft size={16} aria-hidden="true" />} onClick={() => setIndex((current + species.length - 1) % species.length)} />
+        <Typography.Text type="secondary">{current + 1} / {species.length}</Typography.Text>
+        <Button size="small" aria-label="Next species" icon={<ChevronRight size={16} aria-hidden="true" />} onClick={() => setIndex((current + 1) % species.length)} />
+      </div>}
+    </div>
+  );
+};
+
 export const CampaignOverview = ({ groups }) => {
   const samples = groups[0];
+  const biota = groups.find(group => group.name === "Biota parameters");
+  const names = useMemo(() => biota.rows ? biotaScientificNames(biota.rows) : [], [biota.rows]);
+  const gbif = useQuery({
+    queryKey: ["gbif-species", names],
+    queryFn: ({ signal }) => fetchGbifSpecies(names, signal),
+    enabled: names.length > 0,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
   const [tileError, setTileError] = useState(false);
   const { standard, arctic, missing } = useMemo(() => {
     const locations = new Map();
@@ -115,6 +168,17 @@ export const CampaignOverview = ({ groups }) => {
         {!standard.length && !arctic.length && <Typography.Text type="secondary">No usable sample coordinates available.</Typography.Text>}
         {missing > 0 && <Typography.Paragraph type="secondary">{missing} sample {missing === 1 ? "record has" : "records have"} no usable coordinates and {missing === 1 ? "is" : "are"} not mapped.</Typography.Paragraph>}
         {tileError && <Alert type="warning" message="Some map tiles could not be loaded." />}
+      </>}
+      {biota.files.length > 0 && <>
+        <Typography.Title level={5}>Species data from GBIF</Typography.Title>
+        {biota.loading && <Spin size="small" aria-label="Loading biota parameters" />}
+        <LoadError group={biota} />
+        {biota.rows && names.length === 0 && <Typography.Text type="secondary">No scientific names available for GBIF matching.</Typography.Text>}
+        {names.length > 0 && gbif.isFetching && <Spin size="small" aria-label="Loading GBIF species" />}
+        {gbif.isError && <Alert type="error" showIcon message="Unable to load GBIF species" description={gbif.error.message} action={<Button size="small" onClick={() => gbif.refetch()}>Retry</Button>} />}
+        {gbif.data && <>
+          {gbif.data.some(species => species.key) && <GbifSpeciesSlideshow species={gbif.data.filter(species => species.key)} />}
+        </>}
       </>}
     </Card>
   );
@@ -171,6 +235,42 @@ const ResultsTable = ({ rows }) => {
       />
     </>
   );
+};
+
+const BioassayTable = ({ matrix }) => {
+  const columns = [
+    ...matrix.fields.map(field => ({
+      title: field,
+      key: `field-${field}`,
+      width: 180,
+      render: (_, row) => [...(row.fields.get(field) || [])].map(formatTableValue).join("; ") || "-",
+    })),
+    ...matrix.samples.map(sample => {
+      const entries = [...matrix.contributions.get(sample)].flatMap(([id, values]) =>
+        [...values].map(text => ({ id, text }))
+      );
+      const unique = [...new Set(entries.map(entry => entry.text))];
+      const content = unique.length === 1 ? unique[0] : entries.map(({ id, text }, index) => <div key={index}><strong>{id}:</strong> {text}</div>);
+      return {
+        title: <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <span style={{ overflowWrap: "anywhere", minWidth: 0 }}>{sample}</span>
+          {entries.length > 0 && <Popover title="Contributing samples" content={content} trigger={["click", "hover", "focus"]}>
+            <Button type="text" size="small" style={{ flexShrink: 0 }} aria-label={`Contributing samples for ${sample}`} icon={<Info size={15} aria-hidden="true" />} />
+          </Popover>}
+        </div>,
+        key: `sample-${sample}`,
+        width: 200,
+        render: (_, row) => {
+          const results = row.cells.get(sample);
+          return results ? <Space direction="vertical" size="small">{results.map((result, index) => <div key={index}>{formatTableValue(result)}</div>)}</Space> : "-";
+        },
+      };
+    }),
+  ];
+  return <>
+    {matrix.incomplete > 0 && <Alert type="warning" showIcon message={`${matrix.incomplete} results could not be placed because an analysis ID or sample code is missing.`} />}
+    <Table size="small" bordered columns={columns} dataSource={matrix.rows} pagination={{ defaultPageSize: 20, showSizeChanger: true }} scroll={{ x: matrix.fields.length * 180 + matrix.samples.length * 200, y: 500 }} />
+  </>;
 };
 
 const RecordsTable = ({ rows, hideSourceSampleCode }) => {
@@ -279,6 +379,9 @@ const DataResources = ({ resources, groups }) => {
   const results = groups[3];
   const biodiversity = groups.find(group => group.name === "Biodiversity");
   const biodiversitySummary = groups.find(group => group.name === "Biodiversity summaries");
+  const ecotoxicology = groups.find(group => group.name === "Ecotoxicology");
+  const biota = groups.find(group => group.name === "Biota parameters");
+  const bioassayMatrix = useMemo(() => ecotoxicology.rows ? buildBioassayMatrix(ecotoxicology.rows) : null, [ecotoxicology.rows]);
   const msfd = useQuery({
     queryKey: ["msfd-regions"],
     queryFn: ({ signal }) => fetchMsfdRegions(signal),
@@ -295,25 +398,34 @@ const DataResources = ({ resources, groups }) => {
     retry: false,
   });
   const chemicalGroups = useMemo(() => results.rows && classification.data ? chemicalGroupSummary(results.rows, classification.data) : null, [results.rows, classification.data]);
+  const analysisFiles = resources.filter(resource =>
+    getResourceFormat(resource) === "csv" && getResourceName(resource) === "Analysis information"
+  );
   const otherResources = resources.filter(resource =>
-    getResourceFormat(resource) !== "csv" || !groups.some(group => group.name === getResourceName(resource))
+    getResourceFormat(resource) !== "csv" || (!analysisFiles.includes(resource) && !groups.some(group => group.name === getResourceName(resource)))
   );
   return (
     <>
       <div className="campaign-resource-grid">
         {[samples, results].map(group => {
           const isSamples = group === samples;
+          const noChemicalResults = !isSamples && !group.files.length;
           const statistics = isSamples ? campaignStatistics(group.name, group.rows, samples.rows) : [];
           const compounds = group.rows ? countCompounds(group.rows) : null;
           return (
-            <Card key={group.name} title={<h2>{isSamples ? <TestTubes aria-hidden="true" /> : <Microscope aria-hidden="true" />}{isSamples ? "Samples" : "Chemical analysis"}</h2>} size="small" className={`campaign-resource-card ${isSamples ? "campaign-samples" : "campaign-chemistry"}`}>
+            <Card key={group.name} title={<h2>{isSamples ? <TestTubes aria-hidden="true" /> : <Microscope aria-hidden="true" />}{isSamples ? "Samples" : "Chemical analysis"}</h2>} size="small" className={`campaign-resource-card ${isSamples ? "campaign-samples" : "campaign-chemistry"}${noChemicalResults ? " campaign-coming-soon" : ""}`}>
               <div className="campaign-card-summary">
                 {group.loading ? <Spin size="small" aria-label={`Loading ${group.name}`} /> : group.rows ? (
                   isSamples ? statistics.map(statistic => (
                     <Statistic key={statistic.label} title={statistic.label} value={displayCount(statistic.count)} />
                   )) : <Typography.Paragraph><strong>{group.rows.length.toLocaleString()}</strong> chemical analysis {group.rows.length === 1 ? "result" : "results"} across <strong>{displayCount(compounds)}</strong> {compounds === 1 ? "substance" : "substances"}{chemicalGroups?.groups.size > 0 && <> and <strong>{chemicalGroups.groups.size}</strong> chemical {chemicalGroups.groups.size === 1 ? "group" : "groups"}</>}</Typography.Paragraph>
-                ) : <Typography.Text type="secondary">{group.files.length ? "Summary unavailable" : "File not available"}</Typography.Text>}
+                ) : (group.files.length || isSamples) && <Typography.Text type="secondary">{group.files.length ? "Summary unavailable" : "File not available"}</Typography.Text>}
                 <LoadError group={group} />
+                {isSamples && biota.files.length > 0 && <>
+                  {biota.loading && <Spin size="small" aria-label="Loading biota parameters" />}
+                  <LoadError group={biota} />
+                  {!biota.loading && !biota.error && <Statistic title="Species" value={biota.rows ? countBiotaSpecies(biota.rows) : "Unavailable"} />}
+                </>}
                 {isSamples && msfd.isFetching && <Spin size="small" aria-label="Loading MSFD regions" />}
                 {isSamples && msfd.isError && <Alert type="error" showIcon message="Unable to load MSFD regions" description={msfd.error.message} action={<Button size="small" onClick={() => msfd.refetch()}>Retry</Button>} />}
                 {isSamples && geography?.regions.length > 0 && <div>
@@ -332,21 +444,26 @@ const DataResources = ({ resources, groups }) => {
                 })) : !chemicalGroups ? [] : [
                   ...[...chemicalGroups.groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, rows]) => ({ label: chemicalGroupDownloadLabel(name), filename: `chemical-results-${name.replace(/[^a-z0-9]+/gi, "-")}`, rows })),
                   ...(chemicalGroups.unmatchedRows.length ? [{ label: "Results for other chemicals", filename: "chemical-results-other", rows: chemicalGroups.unmatchedRows }] : []),
-                ]} otherFiles={isSamples ? [] : [...groups[1].files, ...groups[2].files]} />
+                ]} otherFiles={isSamples ? [...analysisFiles, ...biota.files] : [...groups[1].files, ...groups[2].files]} />
               </Space>
             </Card>
           );
         })}
         <BiodiversityCard group={biodiversity} summary={biodiversitySummary} onExplore={() => setExploring(biodiversity.name)} />
-          <Card title={<h2><FlaskConical aria-hidden="true" />Ecotoxicology</h2>} size="small" className="campaign-resource-card campaign-coming-soon">
+          <Card title={<h2><FlaskConical aria-hidden="true" />Ecotoxicology</h2>} size="small" className={`campaign-resource-card campaign-ecotoxicology${ecotoxicology.files.length ? "" : " campaign-coming-soon"}`}>
+            <div className="campaign-card-summary">
+              {ecotoxicology.loading && <Spin size="small" aria-label="Loading ecotoxicology" />}
+              <LoadError group={ecotoxicology} />
+              {ecotoxicology.rows && <Typography.Paragraph><strong>{ecotoxicology.rows.length.toLocaleString()}</strong> {ecotoxicology.rows.length === 1 ? "result" : "results"} across <strong>{bioassayMatrix.rows.length.toLocaleString()}</strong> {bioassayMatrix.rows.length === 1 ? "bioassay" : "bioassays"}</Typography.Paragraph>}
+            </div>
             <Space direction="vertical" className="campaign-card-actions">
-              <Button block disabled icon={<Compass size={16} aria-hidden="true" />}>Explore</Button>
-              <Button block disabled icon={<Download size={16} aria-hidden="true" />}>Download</Button>
+              <Button block className="campaign-explore" disabled={!ecotoxicology.rows} onClick={() => setExploring(ecotoxicology.name)} icon={<Compass size={16} aria-hidden="true" />}>Explore</Button>
+              <DownloadMenu files={ecotoxicology.files} rows={ecotoxicology.rows} filename="bioassay-results" allLabel="All results" />
             </Space>
           </Card>
       </div>
       <Modal title={exploring} open={Boolean(selected)} onCancel={() => setExploring(null)} footer={null} width="95vw" destroyOnHidden>
-        {selected?.name === "Biodiversity" ? <BiodiversityTable group={biodiversity} summary={biodiversitySummary} /> : selected?.rows ? selected.name === "Analytical results" ? <ResultsTable rows={selected.rows} /> : <RecordsTable rows={selected.rows} hideSourceSampleCode={selected.name === "Samples"} /> : <Empty />}
+        {selected?.name === "Biodiversity" ? <BiodiversityTable group={biodiversity} summary={biodiversitySummary} /> : selected?.rows ? selected.name === "Analytical results" ? <ResultsTable rows={selected.rows} /> : selected.name === "Ecotoxicology" ? <BioassayTable matrix={bioassayMatrix} /> : <RecordsTable rows={selected.rows} hideSourceSampleCode={selected.name === "Samples"} /> : <Empty />}
       </Modal>
       {otherResources.map(resource => <ResourceTemplate key={resource.identifier} resource={resource} />)}
     </>

@@ -132,4 +132,73 @@ describe("sample catalogue", () => {
     expect(data.failedResults).toEqual([]);
     expect(fetch).toHaveBeenCalledTimes(4);
   });
+
+  it("matches bioassay and ecotoxicology result files within a campaign and reports partial failures", async () => {
+    const datasets = [
+      { identifier: "d", title: "Campaign", theme: ["Sampling Campaign"], "%Ref:distribution": [
+        resource("samples", "sample.csv"),
+        { identifier: "bioassay", data: { title: "Uploaded file", downloadURL: "https://example.test/bioassays_2026.csv", format: "csv" } },
+        resource("eco", "ecotoxicology_results_2026.csv"),
+        resource("failed", "bioassays_second.csv"),
+        { identifier: "wrong-format", data: { title: "bioassays.json", format: "json" } },
+      ] },
+      { identifier: "other", title: "Other campaign", theme: ["Sampling Campaign"], "%Ref:distribution": [resource("other-samples", "sample.csv")] },
+    ];
+    vi.stubGlobal("fetch", vi.fn(async url => {
+      if (url.includes("/search?")) return { ok: true, json: async () => ({ total: 2, results: Object.fromEntries(datasets.map(dataset => [dataset.identifier, dataset])) }) };
+      if (url.includes("/samples?")) return { ok: true, json: async () => ({ count: 6, results: [
+        { sample_code: "S1", sample_tag: "A" }, { sample_code: "S1", sample_tag: "B" },
+        { sample_code: "S2", sample_tag: "C" }, { sample_code: "S3" },
+        { sample_tag: "shared" }, { sample_tag: "shared" },
+      ] }) };
+      if (url.includes("/other-samples?")) return { ok: true, json: async () => ({ count: 1, results: [{ sample_code: "S1" }] }) };
+      if (url.includes("/bioassay?")) return { ok: true, json: async () => ({ count: 2, results: [{ sample_code: "S1" }, { sample_tag: "shared" }] }) };
+      if (url.includes("/eco?")) return { ok: true, json: async () => ({ count: 1, results: [{ sample_tag: "C" }] }) };
+      if (url.includes("/failed?")) return { ok: false, status: 503 };
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    const data = await fetchCatalogue("/api/1");
+    expect(data.samples.map(sample => sample.ecotoxicology)).toEqual([
+      "Available", "Available", "Available", "Unavailable", "Unavailable", "Unavailable", "Unavailable",
+    ]);
+    expect(data.failedEcotoxicologyResults).toHaveLength(1);
+    expect(data.failedEcotoxicologyResults[0]).toContain("503");
+  });
+
+  it("loads biota names by unambiguous campaign sample identifiers, retaining distinct names and reporting failures", async () => {
+    const datasets = [
+      { identifier: "d", title: "Campaign", theme: ["Sampling Campaign"], "%Ref:distribution": [
+        resource("samples", "sample.csv"),
+        { identifier: "biota", data: { title: "Uploaded", downloadURL: "https://example.test/biota_parameters_2026.csv", format: "csv" } },
+        resource("failed", "biota_parameters_more.csv"),
+      ] },
+      { identifier: "other", title: "Other campaign", theme: ["Sampling Campaign"], "%Ref:distribution": [resource("other-samples", "sample.csv")] },
+    ];
+    vi.stubGlobal("fetch", vi.fn(async url => {
+      if (url.includes("/search?")) return { ok: true, json: async () => ({ total: 2, results: Object.fromEntries(datasets.map(dataset => [dataset.identifier, dataset])) }) };
+      if (url.includes("/samples?")) return { ok: true, json: async () => ({ count: 6, results: [
+        { sample_code: "S1", sample_tag: "A", sample_matrix: "Biota" },
+        { sample_code: "S1", sample_tag: "B", sample_matrix: "BIOTA" },
+        { sample_code: "S2", sample_matrix: "Seawater" },
+        { sample_tag: "shared", sample_matrix: "Biota" },
+        { sample_tag: "shared", sample_matrix: "Biota" },
+        { sample_code: "S3", source_sample_code: "source-3", sample_matrix: "Biota" },
+      ] }) };
+      if (url.includes("/other-samples?")) return { ok: true, json: async () => ({ count: 1, results: [{ sample_code: "S1", sample_matrix: "Biota" }] }) };
+      if (url.includes("/biota?")) return { ok: true, json: async () => ({ count: 7, results: [
+        { sample_code: "S1", common_name: "Anchovy" }, { sample_tag: "B", common_name: "Anchovy" },
+        { sample_tag: "A", common_name: "Sardine" }, { sample_code: "S2", common_name: "Wrong matrix" },
+        { sample_tag: "shared", common_name: "Ambiguous" }, { sample_code: "S3", common_name: "N/A" },
+        { source_sample_code: "source-3", common_name: "Mussel" },
+      ] }) };
+      if (url.includes("/failed?")) return { ok: false, status: 503 };
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    const data = await fetchCatalogue("/api/1");
+    expect(data.samples.map(sample => sample.commonNames)).toEqual([
+      ["Anchovy", "Sardine"], ["Anchovy", "Sardine"], [], [], [], ["Mussel"], [],
+    ]);
+    expect(data.failedBiotaParameters).toHaveLength(1);
+    expect(data.failedBiotaParameters[0]).toContain("503");
+  });
 });

@@ -6,14 +6,19 @@ const resourceTypes = [
   [/^chemical_results(?:[_. -]|$)/i, "Chemistry"],
   [/^biodiversity_summary_results(?:[_. -]|$)/i, "Biodiversity summary"],
   [/^biodiversity_results(?:[_. -]|$)/i, "Biodiversity"],
+  [/^bioassays(?:[_. -]|$)/i, "Ecotoxicology"],
   [/^ecotoxicology_results(?:[_. -]|$)/i, "Ecotoxicology"],
 ];
 
-export function resultType(resource) {
-  if (getResourceFormat(resource) !== "csv") return null;
+function resourceMatches(resource, pattern) {
   const data = resource.data || {};
   const filename = (data.downloadURL || data.accessURL || "").split("/").pop()?.split("?")[0] || "";
-  return resourceTypes.find(([pattern]) => [data.title || "", filename].some(name => pattern.test(name)))?.[1] || null;
+  return [data.title || "", filename].some(name => pattern.test(name));
+}
+
+export function resultType(resource) {
+  if (getResourceFormat(resource) !== "csv") return null;
+  return resourceTypes.find(([pattern]) => resourceMatches(resource, pattern))?.[1] || null;
 }
 
 const text = value => {
@@ -35,16 +40,17 @@ export function displayResultValue(value) {
 export function normalizeResult(dataset, resource, type, row, index) {
   const chemistry = type === "Chemistry";
   const ecotoxicology = type === "Ecotoxicology";
+  const bioassay = ecotoxicology && resourceMatches(resource, /^bioassays(?:[_. -]|$)/i);
   return {
     key: JSON.stringify([dataset.identifier, resource.identifier, index]),
     datasetId: dataset.identifier,
     dataset: dataset.title || dataset.identifier,
     resource,
     type,
-    measurement: chemistry ? "Concentration" : ecotoxicology ? first(row.effect_measurement) : first(row.measurement_type),
-    subject: chemistry ? first(row.norman_substance_name, row.susdat_id) : ecotoxicology ? first(row.scientific_name, row.taxonomic_group) : first(row.feature_name),
-    value: chemistry ? text(row.concentration) : ecotoxicology ? text(row.effect_value_ug_l) : text(row.measurement_value),
-    unit: chemistry ? text(row.concentration_units) : ecotoxicology ? (text(row.effect_value_ug_l) ? "µg/L" : "") : text(row.measurement_unit),
+    measurement: chemistry ? "Concentration" : bioassay ? first(row.main_determinand, row.endpoint_molecular_target, row.measured_parameter) : ecotoxicology ? first(row.effect_measurement) : first(row.measurement_type),
+    subject: chemistry ? first(row.norman_substance_name, row.susdat_id) : bioassay ? first(row.test_organism, row.cell_line_strain) : ecotoxicology ? first(row.scientific_name, row.taxonomic_group) : first(row.feature_name),
+    value: chemistry ? text(row.concentration) : bioassay ? text(row.result_value) : ecotoxicology ? text(row.effect_value_ug_l) : text(row.measurement_value),
+    unit: chemistry ? text(row.concentration_units) : bioassay ? text(row.result_unit) : ecotoxicology ? (text(row.effect_value_ug_l) ? "µg/L" : "") : text(row.measurement_unit),
     sample: first(row.sample_tag, row.sample_code, row.group_label, row.group_id),
     sampleCode: type !== "Biodiversity summary" && sampleIdentifier(row.sample_tag) ? sampleIdentifier(row.sample_code) : "",
     analysis: first(row.analysis_id) || (chemistry && text(row.anal_method_serial_no) ? `Method: ${text(row.anal_method_serial_no)}` : ""),
